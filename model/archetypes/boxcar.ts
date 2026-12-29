@@ -23,7 +23,7 @@ export function boxcar(b: Builder, spec: TrainSpec): void {
   b.box(BODY, { body: BODY }, ["-wallEnd", "wallEnd"], ["-wallSide", "wallSide"], ["deckHeight", "eaves"]);
   const corners = (x: string, y: string, z: string): Expr3[] => [[x, y, z], [x, `-(${y})`, z], [`-(${x})`, y, z], [`-(${x})`, `-(${y})`, z]];
   b.round("Body corners", BODY, "wallCorner", corners("wallEnd", "wallSide", "(deckHeight + eaves) / 2"));
-  if (o["plankGrooves"]) boards(b);
+  if (o["plankGrooves"]) boards(b, o["doors"] === "open");
   if (o["hollow"]) {
     const inside = "Body interior";
     b.box(inside, { body: inside }, ["-wallEnd + wallThickness", "wallEnd - wallThickness"], ["-wallSide + wallThickness", "wallSide - wallThickness"], ["floorTop", "eaves + 1 mm"]);
@@ -35,7 +35,7 @@ export function boxcar(b: Builder, spec: TrainSpec): void {
   const open = o["doors"] === "open";
   const room = "wallEnd - wallCorner - doorWidth / 2 - 0.5 mm";
   b.derive("doorSlide", open ? `min(doorWidth + 0.5 mm, ${room})` : "0 mm", "How far the doors are slid open");
-  b.derive("doorSill", "deckHeight + 1.2 mm", "Lower edge of the doors");
+  b.derive("doorSill", "deckHeight + 1.2 mm + max(0 mm, printClearance - 0.2 mm)", "Lower edge of the doors");
   if (open) {
     const tool = "Doorway tool";
     roundedBox(b, tool, ["-doorWidth / 2 + 1 mm", "doorWidth / 2 - 1 mm"], ["-bodyWidth", "bodyWidth"], ["floorTop", "doorTop - 0.8 mm"], "Y", "min(1 mm, 0.2 * (doorTop - floorTop))");
@@ -61,7 +61,7 @@ export function boxcar(b: Builder, spec: TrainSpec): void {
   // Roof
   b.derive("roofCorner", "cornerRadius", "Rounding of the roof corners");
   roof(b, ROOF, ["-bodyLength / 2", "bodyLength / 2"], { corner: "roofCorner", ends: "both" });
-  roofRibs(b, BODY, ROOF, ["-wallEnd + wallCorner + 2 mm", "wallEnd - wallCorner - 2 mm"], { outside: "wallSide", wall: "wallThickness" });
+  roofRibs(b, BODY, ROOF, ["-wallEnd + wallCorner + 2 mm", "wallEnd - wallCorner - 2 mm"], { outside: "wallSide", wall: "wallThickness", over: "doorThickness + 0.4 mm" });
   if (o["roofWalk"]) {
     b.derive("walkWidth", "0.24 * bodyWidth", "Width of the roof walk");
     b.derive("walkFoot", `height - ${drop("roofRadius", "walkWidth / 2 + printClearance")} - 0.5 mm`, "Underside of the roof walk, let into the roof");
@@ -84,7 +84,7 @@ export function boxcar(b: Builder, spec: TrainSpec): void {
 }
 
 /** Horizontal grooves that make the walls look like boards. They stop short of the rounded corners. */
-function boards(b: Builder): void {
+function boards(b: Builder, open: boolean): void {
   b.count("boardCount", "max(1, floor((eaves - deckHeight - 1.6 mm) / 3.4 mm))", "Number of board grooves, a whole number");
   b.derive("boardPitch", "(eaves - deckHeight) / (boardCount + 1)", "Height of one board");
   const z: [string, string] = ["deckHeight + boardPitch - 0.35 mm", "deckHeight + boardPitch + 0.35 mm"];
@@ -94,8 +94,13 @@ function boards(b: Builder): void {
     features.push(name);
   };
   const [sideEnd, endEnd] = ["wallEnd - max(wallCorner, 1 mm) - 0.4 mm", "wallSide - max(wallCorner, 1 mm) - 0.4 mm"];
-  groove("Board groove left", [`-(${sideEnd})`, sideEnd], ["wallSide - 0.4 mm", "wallSide + 1 mm"]);
-  groove("Board groove right", [`-(${sideEnd})`, sideEnd], ["-wallSide - 1 mm", "-wallSide + 0.4 mm"]);
+  // Beside an open doorway only: grooves that meet its edges would leave slivers.
+  const beside = open ? "doorWidth / 2 + 0.6 mm" : "0 mm";
+  const parts: [string, [string, string]][] = open ? [[" front", [beside, sideEnd]], [" rear", [`-(${sideEnd})`, `-(${beside})`]]] : [["", [`-(${sideEnd})`, sideEnd]]];
+  for (const [end, x] of parts) {
+    groove(`Board groove left${end}`, x, ["wallSide - 0.4 mm", "wallSide + 1 mm"]);
+    groove(`Board groove right${end}`, x, ["-wallSide - 1 mm", "-wallSide + 0.4 mm"]);
+  }
   groove("Board groove front", ["wallEnd - 0.4 mm", "wallEnd + 1 mm"], [`-(${endEnd})`, endEnd]);
   groove("Board groove rear", ["-wallEnd - 1 mm", "-wallEnd + 0.4 mm"], [`-(${endEnd})`, endEnd]);
   b.repeat("Board grooves", features, [0, 0, 1], "boardCount", "boardPitch");

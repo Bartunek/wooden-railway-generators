@@ -56,13 +56,19 @@ export function raisedRoof(b: Builder, roofBody: string, x: Span, top: Expr, ris
   b.combine("Raised roof joined", "join", roofBody, [body]);
 }
 
-/** Ribs on top of the side walls that drop into grooves in the roof, so that it sits straight when glued. `top` is where the walls end, if not at the eaves. */
-export function roofRibs(b: Builder, walls: string, roofBody: string, x: Span, o: { outside: Expr; wall: Expr; top?: Expr }): void {
+/**
+ * Ribs on top of the side walls that drop into grooves in the roof, so that it sits straight when glued. `top` is where the walls end, if not at the
+ * eaves, and `over` how far the roof stands out from them.
+ */
+export function roofRibs(b: Builder, walls: string, roofBody: string, x: Span, o: { outside: Expr; wall: Expr; top?: Expr; over?: Expr }): void {
   b.derive("ribWidth", `min(1.2 mm, (${o.wall}) - 0.4 mm)`, "Width of the ribs that locate the roof");
+  const shorter = "max(0 mm, printClearance - 0.2 mm)";
+  const rib: Span = [`(${x[0]}) + ${shorter}`, `(${x[1]}) - ${shorter}`];
   for (const [side, sign] of [["left", "1"], ["right", "-1"]] as const) {
-    const y = `${sign} * ((${o.outside}) - (${o.wall}) / 2)`;
-    b.box(`Roof rib ${side}`, { join: walls }, x, [`${y} - ribWidth / 2`, `${y} + ribWidth / 2`], [`(${o.top ?? "eaves"}) - 0.5 mm`, "eaves + 1 mm"]);
-    b.box(`Roof groove ${side}`, { cut: roofBody }, [`(${x[0]}) - printClearance - 0.1 mm`, `(${x[1]}) + printClearance + 0.1 mm`], [`${y} - ribWidth / 2 - printClearance`, `${y} + ribWidth / 2 + printClearance`], ["eaves - 1 mm", "eaves + 1.2 mm"]);
+    // Far enough in to leave 1.2 mm of roof beside the groove
+    const y = `${sign} * ((${o.outside}) - (${o.wall}) / 2 - max(0 mm, 1.2 mm + printClearance + ribWidth / 2 - (${o.over ?? "1 mm"}) - (${o.wall}) / 2))`;
+    b.box(`Roof rib ${side}`, { join: walls }, rib, [`${y} - ribWidth / 2`, `${y} + ribWidth / 2`], [`(${o.top ?? "eaves"}) - 0.5 mm`, "eaves + 1 mm"]);
+    b.box(`Roof groove ${side}`, { cut: roofBody }, [`${rib[0]} - printClearance - 0.1 mm`, `${rib[1]} + printClearance + 0.1 mm`], [`${y} - ribWidth / 2 - printClearance`, `${y} + ribWidth / 2 + printClearance`], ["eaves - 1 mm", "eaves + 1.2 mm"]);
   }
 }
 
@@ -95,13 +101,14 @@ export const drop = (radius: Expr, offset: Expr): string => `((${radius}) - sqrt
 
 /**
  * A flat seat cut into a lying cylinder (`on`), so that a flat-bottomed dome or chimney stands on it without a gap. It is
- * round, or goes right across where a wide dome would leave thin slivers of the cylinder standing beside it.
+ * round, or goes right across where a wide dome would leave thin slivers of the cylinder standing beside it. `reach` carries
+ * it on along the cylinder, forwards and to the rear, where only a thin wall would be left before the next cut or end.
  */
-export function seat(b: Builder, name: string, targets: string[], at: Expr3, radius: Expr, on: { axis: Expr; radius: Expr }): void {
+export function seat(b: Builder, name: string, targets: string[], at: Expr3, radius: Expr, on: { axis: Expr; radius: Expr }, reach: { front?: Expr; rear?: Expr } = {}): void {
   const r = `(${radius}) + printClearance`;
   const beside = `sqrt((${on.radius})^2 - ((${at[2]}) - (${on.axis}))^2) - (${r})`;
-  if (b.v(beside) >= 1) b.cylinder(`${name} seat`, { cut: targets }, { base: at, axis: "Z" as Axis, r, h: "40 mm" });
-  else b.box(`${name} seat`, { cut: targets }, [`(${at[0]}) - (${r})`, `(${at[0]}) + (${r})`], ["-bodyWidth", "bodyWidth"], [at[2], `(${at[2]}) + 40 mm`]);
+  if (!reach.front && !reach.rear && b.v(beside) >= 1) b.cylinder(`${name} seat`, { cut: targets }, { base: at, axis: "Z" as Axis, r, h: "40 mm" });
+  else b.box(`${name} seat`, { cut: targets }, [`(${at[0]}) - (${r}) - (${reach.rear ?? "0 mm"})`, `(${at[0]}) + (${r}) + (${reach.front ?? "0 mm"})`], ["-bodyWidth", "bodyWidth"], [at[2], `(${at[2]}) + 40 mm`]);
 }
 
 /** A low round dome with a flat underside, from `z` up to `top`. */

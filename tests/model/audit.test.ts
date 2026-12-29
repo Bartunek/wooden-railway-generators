@@ -7,7 +7,7 @@ import { CATALOG, type ArchetypeId } from "../../shared/catalog.ts";
 import { createSpec, undersideProfile, validateSpec, type TrainSpec } from "../../shared/spec.ts";
 import { buildCommands, buildFile, fileRange } from "../../model/index.ts";
 import { build, MEASURE, readMeasure, rebuild } from "../../model/solidcraft.ts";
-import { check, slabs } from "./helpers.ts";
+import { check, sharpEdges, slabs } from "./helpers.ts";
 
 let folder: string;
 beforeAll(async () => {
@@ -56,6 +56,29 @@ describe.concurrent("sound shapes", () => {
   });
   it("says that ladders go on last", () => {
     expect(buildCommands(make("tanker", undefined, {})).parts.find((p) => p.label === "Ladder")?.print?.note).toMatch(/last, when the tank/);
+  });
+});
+
+describe.concurrent("no thin walls and no sharp edges", () => {
+  it.each<[string, ArchetypeId, string | undefined, Record<string, number>, Record<string, string | number | boolean>]>([
+    ["tram with the tallest windows", "tram", "tram-old-town", { windowHeight: 13 }, {}],
+    ["shunter with corners of 12 mm", "shunter", undefined, { cornerRadius: 12 }, {}],
+    ["shunter with a short cab", "shunter", undefined, { cabLength: 14 }, {}],
+    ["electric with a windscreen of 31 degrees", "electric", undefined, { windscreenAngle: 31, bodyLength: 110 }, {}],
+    ["folded pantographs 8 mm wide", "electric", "electric-night-mail", { pantographWidth: 8 }, {}],
+    ["diesel with a windscreen of 30 degrees", "diesel", undefined, { windscreenAngle: 30, cabLength: 40, bodyLength: 110 }, {}],
+    ["diesel with a short cab", "diesel", undefined, { cabLength: 12 }, {}],
+    ["roof grooves with a wide clearance", "diesel", undefined, { printClearance: 0.6 }, {}],
+    ["boxcar door sill with a wide clearance", "boxcar", undefined, { printClearance: 0.6 }, {}],
+    ["tank with flat ends", "tanker", undefined, { endBulge: 0 }, {}],
+    ["coach with thin walls", "coach", undefined, { wallThickness: 1.6, printClearance: 0.6 }, {}],
+    ["streamliner with a wide clearance", "streamliner", undefined, { printClearance: 0.6 }, {}],
+    ["streamliner with a long flat nose", "streamliner", undefined, { bodyLength: 110, noseLength: 60, noseAngle: 10, windowHeight: 5 }, {}],
+  ])("%s", async (_, id, preset, params, options) => expect((await check(make(id, preset, params, options), { walls: true })).problems).toEqual([]));
+
+  it("ends a sloping bonnet in an upright foot", async () => {
+    const spec = make("shunter", undefined, { bonnetAngle: 45 });
+    expect(sharpEdges(await mesh(spec, "Bonnet"), 50).filter((e) => e.at[2] < spec.params.deckHeight + 0.1)).toEqual([]);
   });
 });
 

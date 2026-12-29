@@ -773,7 +773,7 @@ const list: Archetype[] = [
     tops: (p, o) => [o.clerestory ? { z: p.height + p.clerestoryHeight, param: "clerestoryHeight" } : { z: p.height, param: "height" }],
     problems: (p, o) => {
       const n = Number(o.windowCount);
-      const needed = n * p.windowWidth + (n + 1) * 2 + (o.doors ? 2 * (p.doorWidth + Math.max(2.6, p.cornerRadius + 0.5) - 2) : 0);
+      const needed = n * p.windowWidth + (n + 1) * 2 + (o.doors ? 2 * (p.doorWidth + Math.max(2.4 + p.printClearance, p.cornerRadius + 0.5) - 2) : 0);
       return [
         bodyAboveDeck(p, 14), ...roofFits(p), wallsFit(p),
         problem(p.windowHeight > sideWall(p) - 6.2, "windowHeight", `The windows are too tall for the side wall (${sideWall(p).toFixed(1)} mm, and 6.2 mm must remain).`),

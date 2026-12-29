@@ -2,7 +2,7 @@
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Builder, Expr3, Span } from "../builder.ts";
 import { roof, roofParams } from "../kit/bodywork.ts";
-import { CABIN_WALL, cabinParams, cabinRibs, cabinWalls, coreDowels, hollowCabin, lamps, sideWindows, windscreens, type CabinShape } from "../kit/cabin.ts";
+import { bluntFoot, CABIN_WALL, CORE_ENDS, cabinParams, cabinRibs, cabinWalls, coreDowels, hollowCabin, lamps, sideWindows, windscreens, type CabinShape } from "../kit/cabin.ts";
 import { declareChassis } from "../kit/chassis.ts";
 import { dowelJoint } from "../kit/hardware.ts";
 import { CHASSIS } from "../kit/names.ts";
@@ -23,7 +23,7 @@ export function shunter(b: Builder, spec: TrainSpec): void {
   const shape: CabinShape = { body: CAB, x: ["cabRear", "cabFront"], side: "cabSide", corner: centre ? "min(1.5 mm, cornerRadius)" : "cabCorner", raked: "none", belt: "deckHeight", squareRear: false };
   cabinWalls(b, shape);
   hollowCabin(b, shape, WINDOWS);
-  const post = `${CABIN_WALL} + 1.4 mm + 0.3 * (${shape.corner})`;
+  const post = `max(${CABIN_WALL} + 1.4 mm + 0.3 * (${shape.corner}), 0.75 * (${shape.corner}))`;
   sideWindows(b, "Side windows", CAB, [`cabRear + ${post}`, `cabFront - (${post})`], b.v("cabLength") >= 22 ? 2 : 1);
   b.derive("screenSill", "max(windowSill, deckHeight + bonnetHeight + 0.8 mm)", "Lower edge of the windows above the bonnet");
   windscreens(b, "Front windows", shape, { panes: 2, ends: centre ? "both" : "front", sill: "screenSill", top: "eaves - 1.3 mm" });
@@ -32,7 +32,8 @@ export function shunter(b: Builder, spec: TrainSpec): void {
   b.derive("roofCorner", `(${shape.corner}) + 0.5 mm`, "Rounding of the roof corners");
   roof(b, ROOF, [`cabRear - ${over}`, `cabFront + ${over}`], { corner: "roofCorner", ends: "both" });
   cabinRibs(b, shape, ROOF);
-  coreDowels(b, "Cab", WINDOWS, "(cabRear + cabFront) / 2", "min(0.5 * cabLength, cabLength - 9 mm)");
+  if (b.v("cabLength") >= 19) coreDowels(b, "Cab", WINDOWS, "(cabRear + cabFront) / 2", `min(0.5 * cabLength, cabFront - cabRear - ${CORE_ENDS})`);
+  else dowelJoint(b, "Cab", CHASSIS, WINDOWS, ["(cabRear + cabFront) / 2", 0, "deckHeight"]);
 
   // Bonnet
   b.count("bonnetRun", "cos(bonnetAngle) / sin(bonnetAngle)", "How far the bonnet's front leans back for each mm of height");
@@ -41,14 +42,17 @@ export function shunter(b: Builder, spec: TrainSpec): void {
   b.derive("bonnetTop", "deckHeight + bonnetHeight", "Top of the bonnet");
   b.derive("bonnetTopFront", "bonnetFront - bonnetHeight * bonnetRun", "Front of the bonnet's top");
   b.derive("bonnetFlat", "bonnetTopFront - cabFront", "Length of the bonnet's top");
-  b.derive("bonnetCorner", "min(max(1 mm, cornerRadius), 0.3 * bonnetSide, 0.4 * bonnetFlat)", "Rounding of the bonnet's front corners");
+  const slots = Number(o["grilleSlots"]);
+  // The grille slots need the flat part of the sides
+  b.derive("bonnetCorner", `min(max(1 mm, cornerRadius), 0.3 * bonnetSide, 0.4 * bonnetFlat, bonnetFlat - 1.4 mm - ${slots} * 1.8 mm)`, "Rounding of the bonnet's front corners");
   b.prism(BONNET, { body: BONNET }, { plane: "XZ", span: ["-bonnetSide", "bonnetSide"], points: [["cabFront", "deckHeight"], ["bonnetFront", "deckHeight"], ["bonnetTopFront", "bonnetTop"], ["cabFront", "bonnetTop"]] });
   b.round("Bonnet corners", BONNET, "bonnetCorner", ["bonnetSide", "-bonnetSide"].map((y): Expr3 => ["(bonnetFront + bonnetTopFront) / 2", y, "(deckHeight + bonnetTop) / 2"]));
   b.round("Bonnet edge", BONNET, "min(1.2 mm + 1.2 * edgeRadius, 0.7 * bonnetCorner, 0.25 * bonnetHeight)", [["bonnetTopFront", 0, "bonnetTop"]]);
-  const slots = Number(o["grilleSlots"]);
+  bluntFoot(b, BONNET, { front: "bonnetFront", lean: "bonnetRun", side: "bonnetSide", corner: "bonnetCorner", ends: "front" });
   if (slots > 0) {
     b.derive("slotPitch", `min(3 mm, (bonnetFlat - bonnetCorner - 1.4 mm) / ${slots})`, "Distance between the grille slots");
-    const x: Span = ["bonnetTopFront - bonnetCorner - 0.4 mm - 0.76 * slotPitch", "bonnetTopFront - bonnetCorner - 0.4 mm - 0.24 * slotPitch"];
+    b.derive("slotGap", "max(0.6 mm, 0.24 * slotPitch)", "Half the bar between two slots");
+    const x: Span = ["bonnetTopFront - bonnetCorner - 0.4 mm - slotPitch + slotGap", "bonnetTopFront - bonnetCorner - 0.4 mm - slotGap"];
     const z: Span = ["deckHeight + 0.24 * bonnetHeight", "deckHeight + 0.7 * bonnetHeight"];
     b.box("Grille slot left", { cut: BONNET }, x, ["bonnetSide - 0.9 mm", "bodyWidth"], z);
     b.box("Grille slot right", { cut: BONNET }, x, ["-bodyWidth", "0.9 mm - bonnetSide"], z);
@@ -59,7 +63,7 @@ export function shunter(b: Builder, spec: TrainSpec): void {
   b.derive("lampZ", "deckHeight + 0.52 * bonnetHeight", "Height of the headlamps");
   b.derive("lampFace", "bonnetFront - (lampZ - deckHeight) * bonnetRun", "Bonnet front at the middle of the lamps");
   const lampNames = b.v("lampRadius") >= 1.1 ? ["Headlamp left", "Headlamp right"] : [];
-  const lampAt = { y: "min(0.6 * bonnetSide, bonnetSide - bonnetCorner - lampRadius - 0.3 mm)", z: "lampZ", r: "lampRadius", back: "lampFace - lampRadius * bonnetRun - 1.4 mm", tip: "lampFace + 0.8 mm + 0.1 * lampRadius * bonnetRun" };
+  const lampAt = { y: "min(0.6 * bonnetSide, bonnetSide - bonnetCorner - lampRadius - 0.3 mm, bonnetSide - 1.2 mm - lampRadius - printClearance)", z: "lampZ", r: "lampRadius", back: "lampFace - lampRadius * bonnetRun - 1.4 mm", tip: "lampFace + 0.8 mm + 0.1 * lampRadius * bonnetRun" };
   const lit = lampNames.length > 0 && b.v(lampAt.y) - b.v("lampRadius") > 0.6;
   if (lit) lamps(b, lampNames, BONNET, lampAt);
 

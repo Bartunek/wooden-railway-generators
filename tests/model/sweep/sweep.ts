@@ -63,7 +63,7 @@ export function sweep(id: ArchetypeId): void {
 
     describe.concurrent("builds", () => {
       it.each([...cases, ...randoms, ...hard])("$name", async ({ spec }) => {
-        const { problems, bodies, plan } = await check(spec).catch((error: Error) => {
+        const { problems, bodies, plan } = await check(spec, { walls: true }).catch((error: Error) => {
           throw new Error(`${error.message}\n${JSON.stringify({ ...spec, colors: undefined })}`);
         });
         expect(problems, JSON.stringify({ ...spec, colors: undefined })).toEqual([]);

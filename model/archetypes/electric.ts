@@ -89,9 +89,9 @@ function raisedPantographs(b: Builder, count: number): void {
 /** Lies flat on the roof: a frame with crossed arms inside, and a contact bar across it. */
 function foldedPantographs(b: Builder, count: number): void {
   b.derive("pantographX", "0.5 * roofEnd", "Position of the pantograph, from the middle");
-  b.derive("frameLong", "min(11 mm, 0.5 * roofEnd - 0.8 mm)", "Half the length of the folded frame");
+  b.derive("frameLong", "min(11 mm, 0.5 * roofEnd - 1.2 mm - printClearance)", "Half the length of the folded frame");
   b.derive("frameWide", "min(6 mm, 0.36 * pantographWidth)", "Half the width of the folded frame");
-  b.derive("frameBar", "min(1.7 mm, 0.45 * frameWide)", "Width of the frame's bars");
+  b.derive("frameBar", "max(1.25 mm, min(1.7 mm, 0.45 * frameWide))", "Width of the frame's bars");
   b.derive("pantographFoot", `height - ${drop("roofRadius", "frameWide + printClearance")} - 0.6 mm`, "Underside of the pantograph, let into the roof");
   b.derive("pantographTop", `height + ${FOLDED_PANTOGRAPH_HEIGHT} mm`, "Top of the contact bar");
   const outline = (grow: string) => roundRect([x(`-frameLong - ${grow}`), x(`frameLong + ${grow}`)], [`-frameWide - ${grow}`, `frameWide + ${grow}`], `max(0.6 mm, frameBar + ${grow})`);
@@ -99,19 +99,17 @@ function foldedPantographs(b: Builder, count: number): void {
   const name = names[0]!;
   const z: Span = ["pantographFoot", "height + 1.3 mm"];
   b.prism(name, { body: name }, { plane: "XY", span: z, ...outline("0 mm") });
-  // Four openings between the frame and the crossed arms
-  const [l, w] = ["frameLong - frameBar", "frameWide - frameBar"];
-  b.derive("armGap", "0.62 * frameBar", "Half the width of the crossed arms, measured along the frame");
-  const slope = `(${l}) / (${w})`;
-  if (b.v(l) >= 2.4 && b.v(w) >= 1.4) {
-    const reach = `(${w}) - 1.4 * armGap / (${slope})`;
-    const long = `(${l}) - 1.4 * armGap`;
-    const cut = ["height - 5 mm", "height + 5 mm"] as Span;
+  // Four openings between the frame and the crossed arms, or a single one where the arms would be thin
+  const [l, w] = ["(frameLong - frameBar)", "(frameWide - frameBar)"];
+  b.derive("armAlong", `0.65 mm * sqrt(${l}^2 + ${w}^2) / ${w}`, "Half the width of the crossed arms, measured along the frame: they are 1.3 mm across");
+  b.derive("armAcross", `0.65 mm * sqrt(${l}^2 + ${w}^2) / ${l}`, "The same, measured across the frame");
+  const cut = ["height - 5 mm", "height + 5 mm"] as Span;
+  if (b.v(`${w} - armAcross`) >= 1.2 && b.v(`${l} - armAlong`) >= 1.2) {
     for (const [where, sign] of [["front", ""], ["rear", "-1 * "]] as const)
-      b.prism(`Frame opening ${where}`, { cut: name }, { plane: "XY", span: cut, points: [[x(`${sign}(${l})`), `-(${reach})`], [x(`${sign}(${l})`), reach], [x(`${sign}(1.4 * armGap)`), "0 mm"]] });
+      b.prism(`Frame opening ${where}`, { cut: name }, { plane: "XY", span: cut, points: [[x(`${sign}${l}`), `armAcross - ${w}`], [x(`${sign}${l}`), `${w} - armAcross`], [x(`${sign}armAlong`), "0 mm"]] });
     for (const [where, sign] of [["left", ""], ["right", "-1 * "]] as const)
-      b.prism(`Frame opening ${where}`, { cut: name }, { plane: "XY", span: cut, points: [[x(`-(${long})`), `${sign}(${w})`], [x(long), `${sign}(${w})`], [x("0 mm"), `${sign}(1.4 * armGap / (${slope}))`]] });
-  }
+      b.prism(`Frame opening ${where}`, { cut: name }, { plane: "XY", span: cut, points: [[x(`armAlong - ${l}`), `${sign}${w}`], [x(`${l} - armAlong`), `${sign}${w}`], [x("0 mm"), `${sign}armAcross`]] });
+  } else b.prism("Frame opening", { cut: name }, { plane: "XY", span: cut, ...roundRect([x(`-${l}`), x(l)], [`-${w}`, w], `min(0.6 mm, 0.4 * ${w})`) });
   // Over the crossing, so that the arms show on both sides of it
   contactBar(b, name, "Contact bar", "0 mm", "1.3 mm");
   declarePantographs(b, names, x("0 mm"), "Print upside down, on the contact bar.");

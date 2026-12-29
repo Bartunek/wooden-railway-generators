@@ -2,7 +2,7 @@
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Arc, Builder, Expr, Section, Span } from "../builder.ts";
 import { drop, roofRibs } from "../kit/bodywork.ts";
-import { CABIN_WALL, CORE_TOP, cabinParams, cabinWalls, coreDowels, hollowCabin, LEAST_STRIPE_HALF, lamps, sideWindows, STRIPE_HALF, STRIPE_Z, stripePrint, stripes, type CabinShape } from "../kit/cabin.ts";
+import { CABIN_WALL, CORE_ENDS, CORE_TOP, cabinParams, cabinWalls, coreDowels, hollowCabin, LEAST_STRIPE_HALF, lamps, sideWindows, STRIPE_HALF, STRIPE_Z, stripePrint, stripes, type CabinShape } from "../kit/cabin.ts";
 import { declareChassis } from "../kit/chassis.ts";
 import { dowelJoint } from "../kit/hardware.ts";
 import { CHASSIS } from "../kit/names.ts";
@@ -41,12 +41,12 @@ export function streamliner(b: Builder, spec: TrainSpec): void {
   const middle = "(tailFront + noseRear) / 2";
   b.prism(ROOF, { body: ROOF }, { plane: "YZ", span: ["tailFront", "noseRear"], ...outline("main", main, "eaves") });
   // The ribs stand on the windows block, further in than the walls, so that the roof keeps thick edges.
-  roofRibs(b, WINDOWS, ROOF, ["tailFront + 3.5 mm", "noseRear - 3.5 mm"], { outside: "bodySide - cabinWall - coreGap", wall: "1.6 mm", top: CORE_TOP });
-  if (b.v("noseRear - tailFront") >= 19) coreDowels(b, "Body", WINDOWS, middle, "min(0.55 * (noseRear - tailFront), noseRear - tailFront - 10 mm)");
-  else dowelJoint(b, "Body", CHASSIS, WINDOWS, [middle, 0, "deckHeight"]);
+  roofRibs(b, WINDOWS, ROOF, ["tailFront + 3.5 mm", "noseRear - 3.5 mm"], { outside: "bodySide - cabinWall - coreGap", wall: "1.6 mm", top: CORE_TOP, over: "cabinWall + coreGap" });
+  if (b.v("noseRear - tailFront") >= 19) coreDowels(b, "Body", WINDOWS, middle, `min(0.55 * (noseRear - tailFront), noseRear - tailFront - ${CORE_ENDS})`);
+  else if (b.v(`noseRear - tailFront - ${CORE_ENDS}`) >= 0) dowelJoint(b, "Body", CHASSIS, WINDOWS, [middle, 0, "deckHeight"]);
   b.derive("stripeHalf", STRIPE_HALF, "Half the height of the stripes");
   const striped = Boolean(o["stripe"]) && b.v("stripeHalf") >= LEAST_STRIPE_HALF;
-  const stripe = { side: "bodySide", x: ["tailFront + 1.6 mm", "noseRear - 1.6 mm"] as Span, z: STRIPE_Z };
+  const stripe = { side: "bodySide", x: ["tailFront + 1.4 mm + printClearance", "noseRear - 1.4 mm - printClearance"] as Span, z: STRIPE_Z };
   if (striped) {
     stripes(b, ["Stripe left", "Stripe right"], BODY, stripe);
     b.part("Stripe left", { label: "Stripe", slot: "trim", role: "detail", copies: ["Stripe right"], print: stripePrint(stripe) });
@@ -111,15 +111,16 @@ function nose(b: Builder, main: Shape): void {
   b.derive("noseDrop", "noseLength * tan(noseAngle)", "How far the nose slopes down before its tip rounds off");
   // A hair of room for glue. Smooth surfaces that start on the same curve also take very long to compare.
   b.derive("glueGap", "0.05 mm", "Room between the nose or tail and the body");
-  const { sections: skin, tip } = taper(b, "nose", main, { from: "(noseRear + glueGap)", along: "(noseLength - glueGap)", drop: "noseDrop", spots: [[0.45, 0.96, 0.3, 1], [0.8, 0.84, 0.74, 1], [0.94, 0.71, 0.96, 0.9], [1, 0.55, 1, 0.68]] });
+  const { sections: skin, tip } = taper(b, "nose", main, { from: "(noseRear + glueGap)", along: "(noseLength - glueGap)", drop: "noseDrop", spots: [[0.45, 0.96, 0.3, 1], [0.8, 0.84, 0.74, 1], [0.94, 0.71, 0.96, 0.9], [1, 0.55, 1, 0.73]] });
   b.loft(NOSE, { body: NOSE }, skin);
 
   // The windscreen is cut from the same skin, so that it lies flush in the nose
   b.derive("screenRear", "noseRear + max(1.3 mm + printClearance, 0.1 * noseLength)", "Rear edge of the windscreen");
   b.derive("screenFront", "noseRear + 0.56 * noseLength", "Front edge of the windscreen at its top");
   b.derive("screenTop", "height - 0.42 * noseDrop", "Height of the nose at that edge");
-  b.derive("screenFoot", "min(screenTop - 1.6 mm, max(windowSill, deckHeight + 3.6 mm, screenTop - (screenFront - screenRear) + 2.5 mm))", "Lower edge of the windscreen");
-  const screen = b.v("screenFront - screenRear") >= 4.1 && b.v("screenFoot - deckHeight") >= 3;
+  b.derive("screenFoot", "min(screenTop - 1.6 mm, nose1Arch - 0.5 mm, max(windowSill, deckHeight + 3.6 mm, screenTop - (screenFront - screenRear) + 2.5 mm))", "Lower edge of the windscreen");
+  // Its lower edge lies on the upright part of the sides: on the round shoulders both edges would be sharp.
+  const screen = b.v("screenFront - screenRear - screenTop + screenFoot") >= 1.4 && b.v("screenFront - screenRear") >= 4.1 && b.v("screenFoot - deckHeight") >= 3;
   if (screen) {
     b.loft(SCREEN, { body: SCREEN }, skin);
     // The front leans forwards at 45 degrees: the nose is printed on its rear end, and its seat then needs no supports.
@@ -132,13 +133,13 @@ function nose(b: Builder, main: Shape): void {
     b.prism("Windscreen seat", { cut: NOSE }, wedge("printClearance"));
     b.part(SCREEN, { slot: "windows", role: "body", print: { at: ["screenRear + 0.8 mm", 0, "screenFoot"], down: "-Z", note: "Stands on its flat underside, no supports." } });
   }
-  b.derive("lampRadius", `min(2 mm, 0.23 * (${tip.top} - deckHeight))`, "Radius of the headlamps");
+  b.derive("lampRadius", `min(2 mm, 0.23 * (${tip.top} - deckHeight), (${tip.top} - deckHeight) / 2 - 1.2 mm - printClearance)`, "Radius of the headlamps");
   if (b.v("lampRadius") >= 1.05) {
-    const at = { y: `0.92 * ${tip.side}`, z: `deckHeight + 0.54 * (${tip.top} - deckHeight)`, r: "lampRadius", back: "bodyEnd - 0.05 * noseLength - 1.6 mm", tip: "bodyEnd + 0.2 mm" };
+    const at = { y: `${tip.side} - 0.9 mm - lampRadius - printClearance`, z: `deckHeight + 0.5 * (${tip.top} - deckHeight)`, r: "lampRadius", back: "bodyEnd - 0.05 * noseLength - 1.6 mm", tip: "bodyEnd + 0.2 mm" };
     lamps(b, ["Headlamp left", "Headlamp right"], NOSE, at);
     b.part("Headlamp left", { label: "Headlamp", slot: "trim", role: "detail", copies: ["Headlamp right"], print: { at: [at.back, at.y, at.z], down: "-X", note: "Stands on its back, no supports." } });
   }
-  dowelJoint(b, NOSE, CHASSIS, NOSE, ["noseRear + max(2.6 mm, 0.3 * noseLength)", 0, "deckHeight"]);
+  dowelJoint(b, NOSE, CHASSIS, NOSE, ["noseRear + max(2.6 mm + dowelSocket / 2 - 1.3 mm, 0.3 * noseLength)", 0, "deckHeight"]);
   b.part(NOSE, { slot: "nose", role: "body", print: { at: ["noseRear + glueGap", 0, "deckHeight + 0.4 * (screenFoot - deckHeight)"], down: "-X", note: "Stands on its flat rear end, tip up, no supports: the seat of the windscreen overhangs by 45 degrees." } });
 }
 
@@ -156,7 +157,7 @@ function makeTail(b: Builder, main: Shape, round: boolean): void {
 function fin(b: Builder): void {
   b.derive("finHalf", "1.2 mm", "Half the thickness of the roof fin");
   b.derive("finFoot", `height - ${drop("roofRadius", "finHalf + printClearance")} - 1 mm`, "Underside of the roof fin, let into the roof");
-  const [rear, front] = ["tailFront + 1.5 mm", "noseRear - 1.5 mm"];
+  const [rear, front] = ["tailFront + 1.5 mm + max(0 mm, printClearance - 0.2 mm)", "noseRear - 1.5 mm - max(0 mm, printClearance - 0.2 mm)"];
   const g = "printClearance";
   b.box("Fin slot", { cut: ROOF }, [`${rear} - ${g}`, `${front} + ${g}`], [`-finHalf - ${g}`, `finHalf + ${g}`], ["finFoot", "height + 1 mm"]);
   const lean = "min(1.6 * finHeight, 0.35 * (noseRear - tailFront - 3 mm))";

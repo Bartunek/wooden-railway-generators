@@ -39,7 +39,7 @@ export function steam(b: Builder, spec: TrainSpec): void {
   seat(b, CHIMNEY, [SMOKEBOX], ["chimneyX", 0, "chimneyFoot"], "chimneyDiameter / 2", { axis: "boilerAxis", radius: "boilerRadius" });
   chimney(b, spec);
   b.round("Chimney rim", CHIMNEY, "min(0.5 mm, 0.12 * chimneyDiameter)", [["chimneyX + chimneyMouth", 0, "chimneyTop"]]);
-  b.cylinder("Chimney flue", { cut: CHIMNEY }, { base: ["chimneyX", 0, "chimneyTop - 0.6 * chimneyHeight"], axis: "Z", r: "0.55 * min(chimneyMouth, chimneyDiameter / 2)", h: "chimneyHeight" });
+  b.cylinder("Chimney flue", { cut: CHIMNEY }, { base: ["chimneyX", 0, "chimneyTop - 0.6 * chimneyHeight"], axis: "Z", r: "min(0.55 * min(chimneyMouth, chimneyDiameter / 2), min(chimneyMouth, chimneyDiameter / 2) - 1.2 mm)", h: "chimneyHeight" });
 
   // Domes and bands share the boiler
   const { order, domes, bands } = boilerLayout(Number(o["domes"]), Number(o["boilerBands"]));
@@ -57,7 +57,11 @@ export function steam(b: Builder, spec: TrainSpec): void {
     const x = `smokeboxRear - ${i + 1} * trimGap - ${before("dome")} * domeDiameter - ${before("band")} * bandWidth - ${own} / 2`;
     if (kind === "dome") {
       const name = `Dome ${domeNames.length + 1}`;
-      seat(b, name, [BOILER], [x, 0, "domeFoot"], "domeDiameter / 2", { axis: "boilerAxis", radius: "boilerRadius" });
+      // Where little boiler is left before the next dome or the boiler's end, the seat goes on that far.
+      const onto = (next: string | undefined): string | undefined =>
+        next === "band" || b.v(`trimGap - printClearance${next === "dome" ? " - printClearance" : ""}`) >= 1.2 ? undefined : next === "dome" ? "trimGap / 2" : "trimGap + 1 mm";
+      const [front, rear] = [onto(order[i - 1]), onto(order[i + 1])];
+      seat(b, name, [BOILER], [x, 0, "domeFoot"], "domeDiameter / 2", { axis: "boilerAxis", radius: "boilerRadius" }, { ...(front ? { front } : {}), ...(rear ? { rear } : {}) });
       dome(b, name, [x, 0, "domeFoot"], "domeDiameter / 2", "boilerTop + domeHeight", "domeHeight");
       domeNames.push(name);
     } else {

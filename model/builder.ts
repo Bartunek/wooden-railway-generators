@@ -192,9 +192,9 @@ export class Builder {
     return sketch;
   }
 
-  /** Turns a body about a line through `origin`. The angle is a plain number of degrees. */
-  turn(name: string, body: string, origin: Expr3, axis: Vec3, angle: number): void {
-    this.do("solid.move", { ...this.#feature(name), bodies: [body], origin: origin.map(String), axis, angle: `${angle} deg` });
+  /** Turns a body about a line through `origin`. The angle is a number of degrees or an expression. */
+  turn(name: string, body: string, origin: Expr3, axis: Vec3, angle: Expr): void {
+    this.do("solid.move", { ...this.#feature(name), bodies: [body], origin: origin.map(String), axis, angle: typeof angle === "number" ? `${angle} deg` : angle });
   }
 
   /** A shifted copy of a finished body, turned before that about an upright line through `about` by a plain number of degrees. */

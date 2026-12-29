@@ -1,6 +1,6 @@
 /** Tram: two-coloured body with big windows and doors at both ends, a roof lantern and a current pickup. */
 import type { TrainSpec } from "../../shared/spec.ts";
-import type { Builder, Expr, Span } from "../builder.ts";
+import type { Builder, Expr, Expr3, Span } from "../builder.ts";
 import { drop, raisedRoof, roof, roofParams, roundRect } from "../kit/bodywork.ts";
 import { CABIN_WALL, leanStart, cabinParams, cabinRibs, cabinWalls, coreDowels, frontAt, hollowCabin, lamps, sideWindows, windscreens, type CabinShape } from "../kit/cabin.ts";
 import { declareChassis } from "../kit/chassis.ts";
@@ -14,9 +14,11 @@ export function tram(b: Builder, spec: TrainSpec): void {
   b.derive("bodyEnd", "bodyLength / 2 - 1 mm", "End of the body at the deck, from the middle");
   b.derive("bodySide", "bodyWidth / 2 - 1 mm", "Outside of the walls, under the roof's overhang");
   b.derive("bodyCorner", "max(0 mm, cornerRadius - 1 mm)", "Rounding of the body corners");
-  const lean = leanStart(b, "bodyCorner");
+  const lean = leanStart(b, "bodyCorner", "1.2 mm");
   b.derive("leanFrom", lean, "Where the ends start to lean back");
-  b.derive("beltLine", "windowSill - min(1 mm, 0.45 * (windowSill - deckHeight))", "Where the two colours meet");
+  // Under the windows, or halfway up them where so little wall is left that both parts would be thin rings
+  const low = b.v("windowSill - deckHeight") < 2.5;
+  b.derive("beltLine", low ? "(windowSill + windowTop) / 2" : "windowSill - 1.2 mm", "Where the two colours meet");
   const shape: CabinShape = { body: LOWER, x: ["-bodyEnd", "bodyEnd"], side: "bodySide", corner: "bodyCorner", raked: "both", belt: "leanFrom", foot: lean !== "deckHeight", squareRear: false };
 
   cabinWalls(b, shape);
@@ -27,7 +29,7 @@ export function tram(b: Builder, spec: TrainSpec): void {
   sideWindows(b, "Side windows", LOWER, ["-windowZone", "windowZone"], Number(o["windowCount"]));
   if (doors) doorways(b);
   windscreens(b, "Windscreen", shape, { panes: 1, ends: "both" });
-  b.derive("lampRadius", "min(2.4 mm, 0.5 * (min(leanFrom, beltLine) - deckHeight) - 0.8 mm - printClearance)", "Radius of the headlamps");
+  b.derive("lampRadius", "min(2.4 mm, 0.5 * (min(leanFrom, beltLine, windowSill) - deckHeight) - 0.8 mm - printClearance)", "Radius of the headlamps");
   const lamp = b.v("lampRadius") >= 1.1;
   if (lamp) {
     b.cylinder("Rear headlamp socket", { cut: LOWER }, { base: ["-bodyEnd - 2 mm", 0, "(deckHeight + beltLine) / 2"], axis: "X", r: "lampRadius + printClearance", h: "2.8 mm" });
@@ -44,8 +46,11 @@ export function tram(b: Builder, spec: TrainSpec): void {
   coreDowels(b, "Body", WINDOWS, "0 mm", "bodyLength / 2");
   if (o["pickup"] !== "none") pickup(b, o["pickup"] === "bow", Boolean(o["lantern"]));
 
+  // Halfway up the windows only posts are left. A spot in the wall of a rounded corner is always there.
+  const into = "(bodyCorner - 0.7071 * (bodyCorner - 1 mm))";
+  const corner: Expr3 = [`${frontAt(shape, "beltLine")} - ${into} * rakeInset`, `bodySide - ${into}`, "beltLine"];
   b.part(LOWER, { slot: "body", role: "body", print: { at: [0, "bodySide - 1.2 mm", "deckHeight"], down: "-Z", note: "Stands on its walls, no supports." } });
-  b.part(UPPER, { slot: "upper", role: "body", print: { at: [0, "bodySide - 1.2 mm", "beltLine"], down: "-Z", note: "Stands on its walls. The window tops are short bridges, no supports." } });
+  b.part(UPPER, { slot: "upper", role: "body", print: { at: low ? corner : [0, "bodySide - 1.2 mm", "beltLine"], down: "-Z", note: "Stands on its walls. The window tops are short bridges, no supports." } });
   b.part(WINDOWS, { slot: "windows", role: "body", print: { at: [0, "chassisWidth / 4 + 1 mm", "deckHeight"], down: "-Z", note: "Stands on its flat underside. It lines up the lower and upper body." } });
   b.part(ROOF, { slot: "roof", role: "body", print: { at: [0, 0, "eaves"], down: "-Z", note: "Lies on its flat underside, no supports." } });
   if (lamp) b.part("Headlamp front", { label: "Headlamp", slot: "pickup", role: "detail", copies: ["Headlamp rear"], print: { at: ["bodyEnd - 0.8 mm", 0, "(deckHeight + beltLine) / 2"], down: "-X", note: "Stands on its back, no supports." } });
@@ -65,9 +70,9 @@ function doorways(b: Builder): void {
           b.prism(`${name} ${end} ${side}`, { cut: LOWER }, { plane: "XZ", span, ...outline });
     }
   };
-  each("Door", "0 mm", ["deckHeight + 0.9 mm", "min(windowTop + 0.9 mm, eaves - 0.6 mm)"], "0.5 mm", "0.8 mm");
+  each("Door", "0 mm", ["deckHeight + 0.9 mm", "min(windowTop + 0.9 mm, eaves - 1 mm)"], "0.5 mm", "0.8 mm");
   each("Door window", "min(1.6 mm, 0.2 * doorWidth)", ["windowSill", "windowTop - 0.4 mm"], 0, "min(1.2 mm, 0.12 * doorWidth)");
-  if (b.v("beltLine - deckHeight") >= 4) each("Door panel", "min(1.6 mm, 0.2 * doorWidth)", ["deckHeight + 1.7 mm", "beltLine - 0.8 mm"], "0.8 mm", "0.5 mm");
+  if (b.v("min(beltLine, windowSill) - deckHeight") >= 4) each("Door panel", "min(1.6 mm, 0.2 * doorWidth)", ["deckHeight + 1.7 mm", "beltLine - 0.8 mm"], "0.8 mm", "0.5 mm");
 }
 
 /** A bow or a pole, cut from one flat shape, that stands in a slot in the roof. */

@@ -108,8 +108,10 @@ function saddle(b: Builder): [string, string] {
   b.box("Saddle strap", { cut: tool }, ["-bodyLength", "bodyLength"], ["-bodyWidth", "bodyWidth"], ["tankAxis - 2 * tankRadius", "strapTop"]);
   b.combine("Saddle cradle", "cut", front, [tool]);
   b.mirror("Rear saddle", [front], "YZ", [rear]);
-  for (const [name, sign] of [["front", "1"], ["rear", "-1"]] as const)
-    b.box(`Saddle notch ${name}`, { cut: TANK }, [`${sign} * saddleX - saddleWidth / 2 - printClearance`, `${sign} * saddleX + saddleWidth / 2 + printClearance`], ["-bodyWidth", "bodyWidth"], ["deckHeight - 1 mm", "strapTop + printClearance"]);
+  // A flat end leaves no wall worth having outside the notch, so the notch then runs out of it.
+  const out = b.v("endBulge") < 3 ? "bodyLength" : "saddleX + saddleWidth / 2 + printClearance";
+  for (const [name, x] of [["front", ["saddleInner", out]], ["rear", [`-(${out})`, "-saddleInner"]]] as [string, [string, string]][])
+    b.box(`Saddle notch ${name}`, { cut: TANK }, x, ["-bodyWidth", "bodyWidth"], ["deckHeight - 1 mm", "strapTop + printClearance"]);
   return [front, rear];
 }
 

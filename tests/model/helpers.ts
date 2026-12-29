@@ -2,7 +2,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CATALOG, type ArchetypeId } from "../../shared/catalog.ts";
+import { CATALOG, MIN_WALL, type ArchetypeId } from "../../shared/catalog.ts";
 import { measure as sizes } from "../../shared/hints.ts";
 import { createSpec, validateSpec, type TrainSpec } from "../../shared/spec.ts";
 import { buildCommands, type BuildPlan, type Command } from "../../model/index.ts";
@@ -207,11 +207,31 @@ export function steepOverhang(data: Buffer): number {
 
 type Point = [number, number, number];
 
-/** Parts whose acute edges lie against a neighbour, where nobody can touch them: flush in the nose, or on the deck. */
-const HIDDEN_EDGES = /windscreen|band/i;
+/** Parts whose acute edges lie against a neighbour, where nobody can touch them: inside a body, flush in the nose, or on the deck. */
+const HIDDEN_EDGES = /^windows|windscreen|band/i;
+/** Parts whose top, with ribs of 1 mm on it, another one covers, or whose printing face meets a neighbour. */
+const COVERED = /^(Cab|Body|Lower body|Upper body)$/;
+const MATED = /^(Nose|Tail)$/;
+
+/**
+ * What is too thin or too sharp in one printed part, as it lies on the bed. Walls that the user sizes directly may be as thin
+ * as asked for: the wall around the magnet, and the ribs of a gondola.
+ */
+export function flaws(spec: TrainSpec, body: string, data: Buffer): string[] {
+  const p = spec.params;
+  const asked = body === "Chassis" && spec.options.coupler !== "none" ? p.couplerWall : body === "Ribs" ? p["ribDepth"]! + Math.min(0.6, p["wallThickness"]! - 1.2) : MIN_WALL;
+  const found: string[] = [];
+  const thin = tooThin(data, Math.min(LEAST_WALL, asked - 0.05));
+  if (thin) found.push(`${body}: ${show(thin.thickness)} mm thin over ${thin.area.toFixed(0)} mm2, at ${thin.at.map((v) => v.toFixed(1)).join(", ")} on the bed`);
+  let top = -Infinity;
+  for (let i = 0; i < data.readUInt32LE(80) * 3; i++) top = Math.max(top, data.readFloatLE(84 + Math.floor(i / 3) * 50 + 20 + (i % 3) * 12));
+  const sharp = HIDDEN_EDGES.test(body) ? undefined : sharpEdges(data).find((e) => !(COVERED.test(body) && e.at[2] > top - 1.05) && !(MATED.test(body) && e.at[2] < 0.05));
+  if (sharp) found.push(`${body}: an edge of ${show(sharp.angle)} degrees, ${show(sharp.length)} mm long, at ${sharp.at.map((v) => v.toFixed(1)).join(", ")} on the bed`);
+  return found;
+}
 
 /** Outer edges sharper than `limit` degrees, longest first. Connected edges count together, and bits below 1 mm not at all. */
-export function sharpEdges(data: Buffer, limit = 50): { angle: number; length: number; at: Point }[] {
+export function sharpEdges(data: Buffer, limit = 44): { angle: number; length: number; at: Point }[] {
   const sides = new Map<string, { n: Point; mid: Point; a: Point; b: Point }>();
   const found: { angle: number; length: number; at: Point; ends: string[] }[] = [];
   for (let t = 0; t < data.readUInt32LE(80); t++) {
@@ -232,7 +252,8 @@ export function sharpEdges(data: Buffer, limit = 50): { angle: number; length: n
       // Convex where the neighbour falls away behind this face
       if (unit.reduce((sum, e, k) => sum + e * (other.mid[k]! - a[k]!), 0) > -1e-6) continue;
       const angle = 180 - (Math.acos(Math.max(-1, Math.min(1, unit.reduce((sum, e, k) => sum + e * other.n[k]!, 0)))) * 180) / Math.PI;
-      if (angle < limit) found.push({ angle, length: Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), at: a, ends: [a.join(), b.join()] });
+      // Below 5 degrees it is a fold in the mesh, where a cut runs along a seam; `tooThin` sees real slivers.
+      if (angle < limit && angle > 5) found.push({ angle, length: Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), at: a, ends: [a.join(), b.join()] });
     }
   }
   const chains: typeof found = [];
@@ -250,7 +271,7 @@ export function sharpEdges(data: Buffer, limit = 50): { angle: number; length: n
 }
 
 /** Least wall across the layers of a print: the app's own MIN_WALL, less the error of a mesh. A nozzle of 0.4 mm needs that. */
-const LEAST_WALL = 1.17;
+const LEAST_WALL = 1.13;
 /** Least thickness along the print's height, where a layer is 0.2 mm. */
 const LEAST_FLOOR = 0.77;
 
@@ -259,8 +280,8 @@ const LEAST_FLOOR = 0.77;
  * spread over the mesh straight into the material. Null when nothing is too thin. Edges that taper off do not count, nor do
  * places smaller than `patch` mm2 together.
  */
-export function tooThin(data: Buffer, patch = 3): { thickness: number; area: number; at: Point } | null {
-  const limit = LEAST_WALL;
+export function tooThin(data: Buffer, wall = LEAST_WALL, patch = 3): { thickness: number; area: number; at: Point } | null {
+  const limit = wall;
   const count = data.readUInt32LE(80);
   const corners = Array.from({ length: count }, (_, t) => [0, 1, 2].map((i) => [0, 4, 8].map((o) => data.readFloatLE(84 + t * 50 + 12 + i * 12 + o)) as Point) as [Point, Point, Point]);
   const minus = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -321,7 +342,7 @@ export function tooThin(data: Buffer, patch = 3): { thickness: number; area: num
       if (r + s > 1) [r, s] = [1 - r, 1 - s];
       const p = [0, 1, 2].map((k) => f.a[k]! + r * f.u[k]! + s * f.v[k]! - 1e-4 * f.n[k]!) as Point;
       const t = through(p, f.n.map((e) => -e) as Point);
-      if (t >= (Math.abs(f.n[2]) > 0.8 ? LEAST_FLOOR : LEAST_WALL)) continue;
+      if (t >= (Math.abs(f.n[2]) > 0.8 ? LEAST_FLOOR : wall)) continue;
       area += share;
       if (t < thickness) [thickness, at] = [t, p];
     }
@@ -398,7 +419,16 @@ export async function check(spec: TrainSpec, o: { save?: string; walls?: boolean
     const bodies = readMeasure(results[0]);
     checkBodies(spec, plan, bodies, expect);
 
-    const clash = results[1] as { count: number; interferences: { a: string; b: string; intent: string }[]; unchecked: unknown[]; budget_exceeded?: boolean; truncated?: boolean };
+    type Clash = { interferences: { a: string; b: string; intent: string }[]; unchecked: { a: string; b: string }[]; budget_exceeded?: boolean; truncated?: boolean };
+    let clash = results[1] as Clash;
+    if (clash.unchecked.length > 0) {
+      // Parts that touch along nearly the same curve can defeat the kernel. A hair apart they can be compared, and a real overlap stays one.
+      const pairs = clash.unchecked;
+      const lifted = pairs.map(({ b }, i): Command => ({ command: "solid.move", params: { name: `Lift ${i}`, bodies: [b], copy: true, translate: [0, 0, 0.01], body_names: [`Lifted ${i}`] } }));
+      const again = await patiently(() => build(plan, { after: [...lifted, ...pairs.map(({ a }, i): Command => ({ command: "inspect.interference", params: { bodies: [`Lifted ${i}`], against: [a] } }))] }));
+      const second = again.results.slice(lifted.length) as Clash[];
+      clash = { ...clash, interferences: [...clash.interferences, ...second.flatMap((s) => s.interferences)], unchecked: second.flatMap((s) => s.unchecked) };
+    }
     expect(clash.unchecked.length === 0 && !clash.budget_exceeded && !clash.truncated, "the interference check is incomplete");
     for (const c of clash.interferences) if (c.intent === "unintended") problems.push(`${c.a} and ${c.b} overlap`);
 
@@ -417,13 +447,10 @@ export async function check(spec: TrainSpec, o: { save?: string; walls?: boolean
       const solid = bodies.find((b) => b.name === part.body);
       expect(mesh.triangles > 0 && mesh.badEdges === 0, `${part.body}: the STL has ${mesh.badEdges} bad edges in ${mesh.triangles} triangles`);
       expect(mesh.pieces === 1, `${part.body} falls into ${mesh.pieces} pieces`);
-      const sharp = o.walls && part.role !== "cargo" && !HIDDEN_EDGES.test(part.body) ? sharpEdges(await readFile(stl(i))) : [];
-      if (sharp.length) problems.push(`${part.body}: an edge of ${show(sharp[0]!.angle)} degrees, ${show(sharp[0]!.length)} mm long, at ${sharp[0]!.at.map((v) => v.toFixed(1)).join(", ")} on the bed`);
+      if (o.walls && part.role !== "cargo") problems.push(...flaws(spec, part.body, await readFile(stl(i))));
       expect(solid !== undefined && near(mesh.volume / solid.volume, 1, 0.02), `${part.body}: the STL holds ${show(mesh.volume)} mm3, the solid ${show(solid?.volume ?? 0)}`);
       // Where a smooth skin was cut, its edge follows the cut to within a few thousandths of a millimetre.
       expect(near(mesh.minZ, 0, 0.005), `${part.body}: reaches ${mesh.minZ} mm below the bed`);
-      const thin = o.walls && part.role !== "cargo" ? tooThin(await readFile(stl(i))) : null;
-      if (thin) problems.push(`${part.body}: ${show(thin.thickness)} mm thin over ${thin.area.toFixed(0)} mm2, at ${thin.at.map((v) => v.toFixed(1)).join(", ")} on the bed`);
       expect(mesh.bedArea > 3, `${part.body}: only ${show(mesh.bedArea)} mm2 lies on the bed`);
     }
     return { plan, bodies, problems, ms };

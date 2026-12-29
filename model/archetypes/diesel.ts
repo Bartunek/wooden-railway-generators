@@ -57,7 +57,7 @@ export function diesel(b: Builder, spec: TrainSpec): void {
   const stripeZ: Span = ["deckHeight + 0.5 * min(noseHeight, windowSill - deckHeight) - stripeHalf", "deckHeight + 0.5 * min(noseHeight, windowSill - deckHeight) + stripeHalf"];
   b.derive("stripeHalf", "min(1.4 mm, 0.5 * min(noseHeight, windowSill - deckHeight) - 0.8 mm - printClearance)", "Half the height of the stripe");
   const stripe = Boolean(o["stripe"]) && b.v("stripeHalf") >= LEAST_STRIPE_HALF;
-  const cabStripe = { side: "cabSide", x: ["cabRear + 1.6 mm", "cabFront - cabCorner - 1.6 mm"] as Span, z: stripeZ };
+  const cabStripe = { side: "cabSide", x: ["cabRear + 1.4 mm + printClearance", "cabFront - cabCorner - 1.4 mm - printClearance"] as Span, z: stripeZ };
   if (stripe) stripes(b, ["Cab stripe left", "Cab stripe right"], CAB, cabStripe);
 
   // The second cab is the same, turned round
@@ -68,7 +68,7 @@ export function diesel(b: Builder, spec: TrainSpec): void {
 
   engine(b, spec, double, stripe, stripeZ);
 
-  b.derive("coreMiddle", "(cabRear + cabFront - (eaves - noseTop) * rakeRun) / 2", "Middle of the windows block at its top");
+  b.derive("coreMiddle", "(cabRear + cabFront) / 2", "Middle of the windows block at the deck");
   dowelJoint(b, "Cab", CHASSIS, WINDOWS, ["coreMiddle", 0, "deckHeight"]);
   if (double) dowelJoint(b, "Rear cab", CHASSIS, second(WINDOWS), ["-coreMiddle", 0, "deckHeight"]);
 
@@ -96,20 +96,22 @@ function engine(b: Builder, spec: TrainSpec, double: boolean, striped: boolean, 
   const rear = double ? "engineRear" : "engineRear - 0.8 mm";
   roof(b, ROOF, [rear, "cabRear"], { corner: "engineCorner", ends: double ? "none" : "rear", narrow: { side: "engineRoofSide", rise: "engineRise", underside: "engineEaves" }, round: "engineRoofRound" });
 
-  const stripe = { side: "engineSide", x: ["engineRear + engineCorner + 1.6 mm", "cabRear - 1.6 mm"] as Span, z: stripeZ };
+  const stripe = { side: "engineSide", x: ["engineRear + engineCorner + 1.4 mm + printClearance", "cabRear - 1.4 mm - printClearance"] as Span, z: stripeZ };
   if (striped && b.v(stripe.x[1]) - b.v(stripe.x[0]) >= 3) {
     stripes(b, ["Stripe left", "Stripe right"], BODY, stripe);
     b.part("Stripe left", { label: "Engine stripe", slot: "trim", role: "detail", copies: ["Stripe right"], print: stripePrint(stripe) });
   }
   const grilles = Number(o["grilles"]);
   if (grilles > 0) {
-    // Each grille is a stack of three louvres
+    // Each grille is a stack of up to three louvres
     const [low, high] = [`${stripeZ[1]} + 1.4 mm`, "engineEaves - 1.4 mm"];
     b.derive("grillePitch", `(engineLength - engineCorner - 1.6 mm) / ${grilles}`, "Distance between the grilles");
-    b.derive("louvrePitch", `((${high}) - (${low})) / 3`, "Distance between the louvres of a grille");
-    const x: Span = ["cabRear - 0.8 mm - 0.88 * grillePitch", "cabRear - 0.8 mm - 0.12 * grillePitch"];
+    b.derive("grilleGap", "max(0.12 * grillePitch, 0.6 mm)", "Half the bar between two grilles");
+    const louvres = Math.max(1, Math.min(3, Math.floor(b.v(`(${high}) - (${low})`) / 2.1)));
+    b.derive("louvrePitch", `((${high}) - (${low})) / ${louvres}`, "Distance between the louvres of a grille");
+    const x: Span = ["cabRear - 0.8 mm - grillePitch + grilleGap", "cabRear - 0.8 mm - grilleGap"];
     const features: string[] = [];
-    for (let i = 0; i < 3; i++)
+    for (let i = 0; i < louvres; i++)
       for (const [side, y] of [["left", ["engineSide - 0.8 mm", "bodyWidth"]], ["right", ["-bodyWidth", "0.8 mm - engineSide"]]] as [string, Span][]) {
         const name = `Louvre ${i + 1} ${side}`;
         b.box(name, { cut: BODY }, x, y, [`${low} + ${i} * louvrePitch + 0.2 * louvrePitch`, `${low} + ${i} * louvrePitch + 0.8 * louvrePitch`]);
@@ -120,7 +122,7 @@ function engine(b: Builder, spec: TrainSpec, double: boolean, striped: boolean, 
   const fans = Number(o["roofFans"]);
   if (fans > 0) {
     b.derive("fanPitch", `(engineLength - 1 mm) / ${fans}`, "Distance between the roof fans");
-    b.derive("fanRadius", "min(5.5 mm, 0.6 * engineSide, 0.42 * fanPitch)", "Radius of a roof fan");
+    b.derive("fanRadius", "min(5.5 mm, 0.6 * engineSide, 0.42 * fanPitch, 0.5 * (fanPitch - 1.2 mm) - printClearance)", "Radius of a roof fan");
     b.derive("fanBlade", "max(1.2 mm, 0.2 * fanRadius)", "Width of a fan's blades");
     b.derive("fanFoot", `height - ${drop("roofRadius", "fanRadius + printClearance")} - 0.6 mm`, "Underside of the fans, let into the roof");
     const names = Array.from({ length: fans }, (_, i) => `Roof fan ${i + 1}`);

@@ -135,7 +135,7 @@ function plug(b: Builder, { end, sign, into, out }: { end: "front" | "rear"; sig
   const bottom = "couplerHeight - keelSide";
 
   const keel = `Coupler keel ${end}`;
-  const x = span(`${slot} - 1.2 mm`, "couplerProtrusion + blockInset + 2 mm");
+  const x = span(`${slot} - 1.2 mm`, `max(couplerProtrusion + blockInset + 2 mm, ${slot} + plugSlot + 1.3 mm)`);
   b.box(keel, { body: keel }, x, ["-keelSide", "keelSide"], [bottom, "couplerHeight"]);
   b.round(`${keel} edges`, keel, "min(0.8 mm, 0.5 * couplerWall)", ["keelSide", "-keelSide"].map((y): Expr3 => [`(${x[0]} + ${x[1]}) / 2`, y, bottom]));
   b.combine(`${keel} joined`, "join", CHASSIS, [keel]);
@@ -150,7 +150,8 @@ function plug(b: Builder, { end, sign, into, out }: { end: "front" | "rear"; sig
     points: [[`-${r}`, bottom], [r, bottom], [r, "couplerHeight"], [`-${r}`, "couplerHeight"]], arcs: [{ from: 2, through: ["0 mm", `couplerHeight + ${r}`] }],
   });
   const middle: Expr3 = [at(`${slot} + plugSlot / 2`), "-keelSide", "couplerHeight - max(1.6 mm, 0.4 * keelSide)"];
-  b.cylinder(`${pin} hole`, { cut: [CHASSIS, body] }, { base: step("-Y", middle, "1 mm"), axis: "Y", r: "plugPin / 2 + 0.125 mm", h: "2 * keelSide + 2 mm" });
+  // Right across, because the undercarriage can be wider than the coupler and start beside the hole
+  b.cylinder(`${pin} hole`, { cut: [CHASSIS, body] }, { base: [middle[0], "-bodyWidth", middle[2]], axis: "Y", r: "plugPin / 2 + 0.125 mm", h: "2 * bodyWidth" });
   b.cylinder(pin, { body: pin }, { base: middle, axis: "Y", r: "plugPin / 2", h: "2 * keelSide" });
   b.zone(CHASSIS, "magnet-pocket", [at(`${slot} + plugSlot / 2`), 0, "couplerHeight"], out, "magnetPocket", "plugSlot", "The slot for the magnet and its plug, open below.");
 }

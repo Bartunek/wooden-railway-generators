@@ -18,7 +18,7 @@ export function coach(b: Builder, spec: TrainSpec): void {
   b.derive("wallCorner", "max(0 mm, cornerRadius - 1 mm)", "Rounding of the wall corners");
   b.derive("windowTop", "eaves - max(1.2 mm, 0.25 * (eaves - deckHeight - windowHeight))", "Upper edge of the windows");
   b.derive("windowSill", "windowTop - windowHeight", "Lower edge of the windows");
-  b.derive("waist", "windowSill - min(1 mm, 0.4 * (windowSill - deckHeight))", "Where the two colours meet");
+  b.derive("waist", "windowSill - min(1.2 mm, 0.4 * (windowSill - deckHeight))", "Where the two colours meet");
 
   roundedBox(b, LOWER, ["-wallEnd", "wallEnd"], ["-wallSide", "wallSide"], ["deckHeight", "eaves"], "Z", "wallCorner");
   if (hollow) {
@@ -29,8 +29,8 @@ export function coach(b: Builder, spec: TrainSpec): void {
   }
   const count = Number(o["windowCount"]);
   const doors = Boolean(o["doors"]);
-  b.derive("doorPlace", "max(2.6 mm, cornerRadius + 0.5 mm)", "Distance of the doors from the ends, on the straight part of the sides");
-  b.derive("windowZone", `bodyLength / 2 - ${doors ? "doorPlace - doorWidth - 1 mm" : "2 mm - 0.3 * min(wallCorner, 4 mm)"}`, "Half the length that the windows share");
+  b.derive("doorPlace", "max(2.4 mm + printClearance, cornerRadius + 0.5 mm)", "Distance of the doors from the ends, on the straight part of the sides");
+  b.derive("windowZone", `bodyLength / 2 - ${doors ? "doorPlace - doorWidth - max(1 mm, 0.8 mm + printClearance)" : "2 mm - 0.3 * min(wallCorner, 4 mm)"}`, "Half the length that the windows share");
   b.derive("windowPitch", `min(windowWidth + 6 mm, (2 * windowZone - windowWidth - 1 mm) / ${Math.max(1, count - 1)})`, "Distance between windows");
   windows(b, count, hollow);
   if (doors) recesses(b);
@@ -42,7 +42,7 @@ export function coach(b: Builder, spec: TrainSpec): void {
   if (o["clerestory"]) raisedRoof(b, ROOF, ["-0.4 * bodyLength", "0.4 * bodyLength"], "height + clerestoryHeight", "clerestoryHeight");
   if (doors) makeDoors(b);
 
-  b.derive("bodySocket", "min(dowelDepth, waist - deckHeight - 0.6 mm)", "Depth of the dowel sockets in the lower body, which can be low");
+  b.derive("bodySocket", "min(dowelDepth, waist - deckHeight - 0.9 mm)", "Depth of the dowel sockets in the lower body, which can be low");
   dowelJoint(b, "Body front", CHASSIS, LOWER, ["bodyLength / 4", 0, "deckHeight"], "bodySocket");
   dowelJoint(b, "Body rear", CHASSIS, LOWER, ["-bodyLength / 4", 0, "deckHeight"], "bodySocket");
   b.part(LOWER, { slot: "body", role: "body", print: { at: [0, "chassisWidth / 4 + 1 mm", "deckHeight"], down: "-Z", note: "Stands on its floor, no supports." } });
@@ -101,27 +101,28 @@ function joinHalves(b: Builder, hollow: boolean): void {
 }
 
 const doorX: Span = ["bodyLength / 2 - doorPlace - doorWidth", "bodyLength / 2 - doorPlace"];
-const doorZ: Span = ["deckHeight + 0.8 mm + printClearance", "min(eaves - 0.5 mm, windowTop + 0.8 mm)"];
+const doorZ: Span = ["deckHeight + 0.8 mm + printClearance", "min(eaves - 0.9 mm - printClearance, windowTop + 0.8 mm)"];
 
 function recesses(b: Builder): void {
+  b.derive("doorSink", "min(0.6 mm, wallThickness - 1.2 mm)", "How deep the doors are let into the walls");
   const gap = "printClearance";
   const x: Span = [`${doorX[0]} - ${gap}`, `${doorX[1]} + ${gap}`];
   const z: Span = [`${doorZ[0]} - ${gap}`, `${doorZ[1]} + min(${gap}, 0.3 mm)`];
   for (const [end, span] of [["front", x], ["rear", [`-(${x[1]})`, `-(${x[0]})`]]] as [string, Span][]) {
-    b.box(`Door recess ${end} left`, { cut: LOWER }, span, ["wallSide - 0.6 mm", "bodyWidth"], z);
-    b.box(`Door recess ${end} right`, { cut: LOWER }, span, ["-bodyWidth", "0.6 mm - wallSide"], z);
+    b.box(`Door recess ${end} left`, { cut: LOWER }, span, ["wallSide - doorSink", "bodyWidth"], z);
+    b.box(`Door recess ${end} right`, { cut: LOWER }, span, ["-bodyWidth", "doorSink - wallSide"], z);
   }
 }
 
 function makeDoors(b: Builder): void {
   const [first, ...others] = DOORS;
-  roundedBox(b, first, doorX, ["wallSide - 0.6 mm", "wallSide + 0.7 mm"], doorZ, "Y", "min(0.8 mm, 0.12 * doorWidth)");
-  const frame = "min(1.6 mm, 0.2 * doorWidth)";
+  roundedBox(b, first, doorX, ["wallSide - doorSink", "wallSide - doorSink + 1.3 mm"], doorZ, "Y", "min(0.8 mm, 0.12 * doorWidth)");
+  const frame = "max(1.2 mm, min(1.6 mm, 0.2 * doorWidth))";
   const x: Span = [`${doorX[0]} + ${frame}`, `${doorX[1]} - ${frame}`];
-  const y: Span = ["wallSide + 0.2 mm", "bodyWidth"];
+  const y: Span = ["wallSide - doorSink + 0.8 mm", "bodyWidth"];
   b.prism("Door window", { cut: first }, { plane: "XZ", span: y, ...roundRect(x, ["windowSill + 0.3 mm", `${doorZ[1]} - ${frame}`], "min(0.8 mm, 0.12 * doorWidth)") });
   if (b.v("waist - deckHeight") >= 4.4) b.prism("Door panel", { cut: first }, { plane: "XZ", span: y, ...roundRect(x, [`${doorZ[0]} + 1.2 mm`, "waist - 0.6 mm"], "0.4 mm") });
   b.mirror("Right front door", [first], "XZ", [others[0]!]);
   b.mirror("Rear doors", [first, others[0]!], "YZ", [others[1]!, others[2]!]);
-  b.part(first, { label: "Door", slot: "doors", role: "detail", copies: others, print: { at: [`(${doorX[0]} + ${doorX[1]}) / 2`, "wallSide - 0.6 mm", `(${doorZ[0]} + ${doorZ[1]}) / 2`], down: "-Y", note: "Lies on its back, no supports. Glue it over the joint of the walls." } });
+  b.part(first, { label: "Door", slot: "doors", role: "detail", copies: others, print: { at: [`(${doorX[0]} + ${doorX[1]}) / 2`, "wallSide - doorSink", `(${doorZ[0]} + ${doorZ[1]}) / 2`], down: "-Y", note: "Lies on its back, no supports. Glue it over the joint of the walls." } });
 }

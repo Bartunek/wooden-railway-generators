@@ -13,12 +13,16 @@ export const CABIN_WALL = "cabinWall";
 /** Top of the block behind the windows, just under the roof. */
 export const CORE_TOP = "(eaves - max(printClearance, 0.1 mm))";
 
+/** What two dowel sockets must keep from the ends of the block, in all: its walls and gaps, a socket, and 1.25 mm beside each. */
+export const CORE_ENDS = `(2 * ${CABIN_WALL} + 2 * coreGap + dowelSocket + 2.5 mm)`;
+
 /**
  * Where raked ends start to lean, as an expression: just under the windows if an upright foot of a clear 2 mm is left there
- * for the rounded corners to turn in, or else right at the deck. `corner` is the rounding.
+ * for the rounded corners to turn in, or else right at the deck. `corner` is the
+ * rounding, `under` the distance below the windows.
  */
-export const leanStart = (b: Builder, corner: Expr): string =>
-  b.v(`windowSill - 1 mm - deckHeight - max(${corner}, ${CABIN_WALL} + printClearance) * rakeKink`) >= 2 ? "windowSill - 1 mm" : "deckHeight";
+export const leanStart = (b: Builder, corner: Expr, under = "1 mm"): string =>
+  b.v(`windowSill - ${under} - deckHeight - max(${corner}, ${CABIN_WALL} + printClearance) * rakeKink`) >= 2 ? `windowSill - ${under}` : "deckHeight";
 
 export interface CabinShape {
   body: string;
@@ -92,8 +96,31 @@ export function cabinWalls(b: Builder, c: CabinShape): void {
   block(b, c, c.body, "0 mm", ["deckHeight", "eaves"], c.corner);
 }
 
+/** Height of the upright edge at the foot of a slope that would end in a sharp one. */
+const BLUNT = "1.2 mm";
+
+/**
+ * Makes the foot of a sloping front upright, also around its rounded corners, where it would be a sharp edge. `lean` is how
+ * far the front goes back for each mm of height.
+ */
+export function bluntFoot(b: Builder, body: string, o: { front: Expr; lean: string; side: string; corner: string; ends: "front" | "both" }): void {
+  // 60 degrees and steeper are fine
+  if (b.v(o.lean) < 0.6) return;
+  const x = `(${o.front}) - ${BLUNT} * ${o.lean}`;
+  const z: Span = ["deckHeight - 1 mm", `deckHeight + ${BLUNT}`];
+  const [tool, stay] = [`${body} foot`, `${body} foot, kept`];
+  b.box(tool, { body: tool }, ["-bodyLength", "bodyLength"], ["-bodyWidth", "bodyWidth"], z);
+  // What stays reaches past the sides, so that only the ends and corners are touched
+  b.box(stay, { body: stay }, [o.ends === "both" ? `-(${x})` : "-2 * bodyLength", x], [`-(${o.side}) - 0.02 mm`, `(${o.side}) + 0.02 mm`], ["deckHeight - 3 mm", "deckHeight + 5 mm"]);
+  const at = (end: string) => ["", "-"].map((sign): Expr3 => [end, `${sign}((${o.side}) + 0.02 mm)`, "deckHeight + 4 mm"]);
+  b.round(`${stay} corners`, stay, o.corner, o.ends === "both" ? [...at(x), ...at(`-(${x})`)] : at(x));
+  b.combine(`${tool} left over`, "cut", tool, [stay]);
+  b.combine(`${body} foot upright`, "cut", body, [tool]);
+}
+
 /** Hollows the walls and makes the core. */
 export function hollowCabin(b: Builder, c: CabinShape, core: string): void {
+  if (c.raked === "both" && !upright(c)) bluntFoot(b, c.body, { front: c.x[1], lean: "rakeRun", side: c.side, corner: c.corner, ends: "both" });
   const tool = `${c.body} space`;
   block(b, c, tool, CABIN_WALL, ["deckHeight - 1 mm", "eaves + 1 mm"], `max(0.6 mm, (${c.corner}) - ${CABIN_WALL})`);
   b.combine(`${c.body} hollow`, "cut", c.body, [tool]);
@@ -116,7 +143,7 @@ export function sideWindows(b: Builder, name: string, body: string, x: Span, cou
 
 /** A side window whose front edge follows the windscreen, from `rear` to `margin` behind the front. Returns false when there is no room. */
 export function cabWindow(b: Builder, name: string, c: CabinShape, rear: Expr, margin: Expr): boolean {
-  const at = (z: Expr) => (c.raked === "none" ? `(${c.x[1]}) - (${margin})` : `${frontAt(c, z)} - (${margin})`);
+  const at = (z: Expr) => (c.raked === "none" ? `(${c.x[1]}) - (${margin})` : `min(${c.x[1]}, ${frontAt(c, z)}) - (${margin})`);
   const top = `(${at("windowTop")}) - (${rear})`;
   if (b.v(top) < 1.8) return false;
   for (const sign of c.raked === "both" ? ["", "-1 * "] : [""]) {
@@ -132,16 +159,39 @@ export function cabWindow(b: Builder, name: string, c: CabinShape, rear: Expr, m
 /** Windscreens in the front, the rear or both ends: one pane, or two with a post between them. */
 export function windscreens(b: Builder, name: string, c: CabinShape, o: { panes: 1 | 2; ends: "front" | "rear" | "both"; sill?: Expr; top?: Expr }): void {
   const sill = o.sill ?? "windowSill";
-  const outer = `(${c.side}) - ${CABIN_WALL} - 1.2 mm - 0.35 * (${c.corner})`;
+  const outer = `(${c.side}) - max(${CABIN_WALL} + 1.2 mm + 0.35 * (${c.corner}), 0.75 * (${c.corner}))`;
   const top = o.top ?? "windowTop";
   const z: Span = [sill, top];
   if (b.v(`(${top}) - (${sill})`) < 2) return;
-  const from = c.raked === "none" ? `(${c.x[1]}) - ${CABIN_WALL} - 0.6 mm` : `${frontAt(c, top, CABIN_WALL)} - 0.6 mm`;
-  const span: Span = o.ends === "rear" ? ["-bodyLength", `(${c.x[0]}) + ${CABIN_WALL} + 0.6 mm`] : [o.ends === "both" ? "-bodyLength" : from, "bodyLength"];
+  // Deep enough to pass the rounded corners inside as well, but short of the other end
+  const depth = `${CABIN_WALL} + 0.6 mm + max(0 mm, (${c.corner}) - ${CABIN_WALL})`;
+  const from = `max((${c.x[0]}) + ${CABIN_WALL} + 0.3 mm, ${c.raked === "none" ? `(${c.x[1]}) - (${depth})` : `${frontAt(c, top, CABIN_WALL)} - 0.6 mm - max(0 mm, (${c.corner}) - ${CABIN_WALL})`})`;
+  const span: Span = o.ends === "rear" ? ["-bodyLength", `min((${c.x[1]}) - ${CABIN_WALL} - 0.3 mm, (${c.x[0]}) + ${depth})`] : [o.ends === "both" ? "-bodyLength" : from, "bodyLength"];
   const inner = o.panes === 2 ? "1.1 mm" : `-1 * (${outer})`;
   const radius = `min(1.6 mm, 0.3 * min((${outer}) - (${inner}), (${top}) - (${sill})))`;
+  if (c.raked !== "none" && b.v("rakeRun") > 0.578) return squareScreens(b, name, c, { inner, outer, sill, top, radius, panes: o.panes });
   b.prism(name, { cut: c.body }, { plane: "YZ", span, ...roundRect([inner, outer], z, radius) });
   if (o.panes === 2) b.prism(`${name} right`, { cut: c.body }, { plane: "YZ", span, ...roundRect([`-1 * (${outer})`, `-1 * (${inner})`], z, radius) });
+}
+
+/** Openings cut square to a flat windscreen: cut level, their upper edges would be sharp. */
+function squareScreens(b: Builder, name: string, c: CabinShape, o: { inner: string; outer: string; sill: Expr; top: Expr; radius: string; panes: 1 | 2 }): void {
+  const z = `(((${o.sill}) + (${o.top})) / 2)`;
+  const x = frontAt(c, z);
+  const half = `(((${o.top}) - (${o.sill})) / 2 * rakeInset)`;
+  const tools: string[] = [];
+  for (const [side, y] of o.panes === 2 ? ([["", [o.inner, o.outer]], [" right", [`-1 * (${o.outer})`, `-1 * (${o.inner})`]]] as [string, Span][]) : ([["", [o.inner, o.outer]]] as [string, Span][])) {
+    const tool = `${name}${side} tool`;
+    b.prism(tool, { body: tool }, { plane: "YZ", span: [`${x} - ${CABIN_WALL} - 0.6 mm - max(0 mm, (${c.corner}) - ${CABIN_WALL})`, `${x} + 6 mm`], ...roundRect(y, [`${z} - ${half}`, `${z} + ${half}`], o.radius) });
+    b.turn(`${tool} turned`, tool, [x, 0, z], [0, 1, 0], "windscreenAngle - 90 deg");
+    tools.push(tool);
+  }
+  if (c.raked === "both") {
+    const rear = tools.map((t) => `${t} rear`);
+    b.mirror(`${name} tools rear`, [...tools], "YZ", rear);
+    tools.push(...rear);
+  }
+  b.combine(name, "cut", c.body, tools);
 }
 
 /** Ribs under a roof along the straight part of the side walls. */
