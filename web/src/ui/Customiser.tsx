@@ -71,7 +71,7 @@ export function Customiser({ spec, id, check }: { spec: TrainSpec; id: string; c
       {check.unnamed && <p id="name-missing" className="error-text" role="alert">Give this vehicle a name before you export it.</p>}
       <Paint spec={spec} />
       {groupsOf(type).map((g) => <Group key={g.name} group={g} spec={spec} start={app.startOf(id)} check={check} />)}
-      <p className="quiet">Sliders catch on standard values. Hold Alt to place them freely.</p>
+      <p className="quiet">Sliders catch on usual values. Hold Alt to place them freely.</p>
     </div>
   );
 }

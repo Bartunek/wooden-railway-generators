@@ -102,7 +102,8 @@ test("a phone can reach everything without scrolling sideways", async ({ page })
   await page.getByRole("button", { name: "Vehicles", exact: true }).click();
   await page.locator('[data-add="boxcar-orchard"]').click();
   await expect(page.locator(".scrim")).toHaveCount(0);
-  expect(await names(page)).toHaveLength(2);
+  await page.getByRole("button", { name: "Duplicate" }).click();
+  expect(await names(page)).toHaveLength(3);
   expect(await wide()).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "Export" }).click();
   const dialog = (await page.getByRole("dialog").boundingBox())!;

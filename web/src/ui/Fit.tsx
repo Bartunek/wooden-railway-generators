@@ -46,7 +46,7 @@ function HintItem({ hint, spec }: { hint: Hint | ConsistHint; spec?: TrainSpec }
   const label = fix && "vehicle" in fix ? `Set vehicle ${fix.vehicle + 1} to ${showNumber(fix.value)}` : fix ? `Set ${CATALOG[spec!.archetype].params.find((p) => p.key === fix.param)?.label.toLowerCase()} to ${showNumber(fix.value)}` : "";
   return (
     <li className={cx("hint", toneOf(hint))} data-hint={hint.id}>
-      <Icon name={SEVERITY[hint.severity].icon} />
+      <Icon name={hint.severity === "ok" && hint.badge ? "ruler" : SEVERITY[hint.severity].icon} />
       <div>
         <h4>{hint.title}{hint.badge && <span className={cx("badge", `is-${toneOf(hint)}`)}>{hint.badge}</span>}</h4>
         <p>{hint.detail}</p>
@@ -54,7 +54,7 @@ function HintItem({ hint, spec }: { hint: Hint | ConsistHint; spec?: TrainSpec }
           {fix && <button type="button" className="fix" onClick={() => app.change((d) => doc.setParam(d, "vehicle" in fix ? fix.vehicle : d.selected, fix.param, fix.value))}>{label}</button>}
           {single && param && <button type="button" className="text-button" onClick={() => goToParam(param.key)}>Show {param.label.toLowerCase()}</button>}
         </div>
-        {(hint.sourceIds.length > 0 || hint.severity !== "ok") && <Sources confidence={hint.confidence} ids={hint.sourceIds} />}
+        {(hint.sourceIds.length > 0 || (hint.severity !== "ok" && hint.confidence === "none")) && <Sources confidence={hint.confidence} ids={hint.sourceIds} />}
       </div>
     </li>
   );

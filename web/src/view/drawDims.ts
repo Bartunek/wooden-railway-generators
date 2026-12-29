@@ -22,6 +22,8 @@ const FONT = '"National Park Variable", sans-serif';
 
 export function drawDims(ctx: CanvasRenderingContext2D, dims: Dim[], frame: Frame, active: string | null): Label[] {
   const labels: Label[] = [];
+  // Text goes on last, so that no line runs through it.
+  const texts: (() => void)[] = [];
   const along = (v: Vec3, out: Vec3, to: number): Vec3 => {
     const now = v[0] * out[0] + v[1] * out[1] + v[2] * out[2];
     return [v[0] + out[0] * (to - now), v[1] + out[1] * (to - now), v[2] + out[2] * (to - now)];
@@ -78,6 +80,7 @@ export function drawDims(ctx: CanvasRenderingContext2D, dims: Dim[], frame: Fram
       const s = end === q ? 1 : -1;
       middle = { x: end.x + s * dir.x * (total / 2 + 18), y: end.y + s * dir.y * (total / 2 + 18) };
     }
+    texts.push(() => {
     ctx.save();
     ctx.translate(middle.x, middle.y);
     ctx.rotate(angle);
@@ -94,9 +97,11 @@ export function drawDims(ctx: CanvasRenderingContext2D, dims: Dim[], frame: Fram
       ctx.fillText(d.caption, -total / 2 + wide + 5, 1.5);
     }
     ctx.restore();
+    });
     const [w, h] = [Math.abs(Math.cos(angle)) * total + Math.abs(Math.sin(angle)) * 18 + 8, Math.abs(Math.sin(angle)) * total + Math.abs(Math.cos(angle)) * 18 + 8];
     labels.push({ id: d.id, param: d.param, x: middle.x - w / 2, y: middle.y - h / 2, w, h });
   }
+  for (const draw of texts) draw();
   return labels;
 }
 

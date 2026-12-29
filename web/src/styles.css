@@ -174,7 +174,7 @@ h3 { font: 650 15px/1.25 var(--sign); }
 .wagon-label { display: flex; align-items: center; gap: 5px; font-size: 12.5px; min-width: 0; }
 .wagon-label b { font: 650 13px var(--sign); }
 .wagon-label span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.dot { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; }
+.dot { position: relative; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; }
 .dot.is-match { background: var(--match-bg); color: var(--match); }
 .dot.is-warn { background: var(--warn-bg); color: var(--warn); }
 .dot.is-bad { background: var(--bad-bg); color: var(--bad); }
