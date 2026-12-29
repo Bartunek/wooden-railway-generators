@@ -41,7 +41,7 @@ export class RealisticScene {
   readonly #sky = new THREE.DirectionalLight();
   readonly #bounce = new THREE.HemisphereLight();
   readonly #floor: THREE.Mesh<THREE.CircleGeometry, THREE.MeshPhysicalMaterial>;
-  readonly #rooms = new Map<MoodName, { sky: THREE.DataTexture; blurred: THREE.WebGLRenderTarget }>();
+  readonly #rooms: Map<MoodName, { sky: THREE.DataTexture; blurred: THREE.WebGLRenderTarget }>;
   readonly #renderer: THREE.WebGLRenderer;
   #track: THREE.Group | null = null;
   #trackKey = "";
@@ -49,8 +49,10 @@ export class RealisticScene {
   #middle = new THREE.Vector3();
   #reach = 100;
 
-  constructor(renderer: THREE.WebGLRenderer) {
+  /** `twin`: another scene of the same renderer, to share its light with. */
+  constructor(renderer: THREE.WebGLRenderer, twin?: RealisticScene) {
     this.#renderer = renderer;
+    this.#rooms = twin ? twin.#rooms : new Map();
     this.#root.rotation.x = -Math.PI / 2;
     this.#floor = new THREE.Mesh(new THREE.CircleGeometry(4200, 72), new THREE.MeshPhysicalMaterial());
     this.#floor.rotation.x = -Math.PI / 2;
@@ -155,16 +157,7 @@ export class RealisticScene {
     if (!room) {
       const sky = environment(MOODS[name]);
       const pmrem = new THREE.PMREMGenerator(this.#renderer);
-      let blurred = pmrem.fromEquirectangular(sky);
-      // three.js blurs with 256 samples, which leaves blotches on brass. The first pass made the shader; run it finer.
-      const fine = (pmrem as unknown as { _ggxMaterial?: THREE.ShaderMaterial | null })._ggxMaterial;
-      if (fine?.fragmentShader.includes("GGX_SAMPLES 256u")) {
-        fine.fragmentShader = fine.fragmentShader.replace("GGX_SAMPLES 256u", "GGX_SAMPLES 2048u");
-        fine.needsUpdate = true;
-        blurred.dispose();
-        blurred = pmrem.fromEquirectangular(sky);
-      }
-      room = { sky, blurred };
+      room = { sky, blurred: pmrem.fromEquirectangular(sky) };
       pmrem.dispose();
       this.#rooms.set(name, room);
     }
@@ -196,6 +189,8 @@ export class RealisticScene {
     skyLight(mood, y, this.#sky.color);
     // A light straight above gives more light on level surfaces than the average of all directions.
     this.#sky.intensity = 2 * Math.PI * (1 - EVEN) * (i === 0 ? 0.55 : 1);
+    // The blurred room is a little blotchy, which shows on brass. Turning it slightly evens that out.
+    this.scene.environmentRotation.set(i === 0 ? 0 : 0.1 * (halton(i, 11) - 0.5), i === 0 ? 0 : 0.1 * (halton(i, 13) - 0.5), 0);
     this.#bounce.color.set("#000000");
     this.#bounce.groundColor.set(mood.floor.color);
     this.#bounce.intensity = mood.sky.power * 0.5;

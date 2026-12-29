@@ -334,7 +334,7 @@ export class Viewer {
 
   /** A small picture of one vehicle on a clear background, as a data URL. */
   thumbnail(vehicle: ViewInput["vehicles"][number], width: number, height: number): string {
-    this.#thumbs ??= { scene: new RealisticScene(this.renderer), average: new Accumulator(), target: new THREE.WebGLRenderTarget(width, height) };
+    this.#thumbs ??= { scene: new RealisticScene(this.renderer, this.realistic), average: new Accumulator(), target: new THREE.WebGLRenderTarget(width, height) };
     const { scene, average, target } = this.#thumbs;
     target.setSize(width, height);
     scene.update({ ...this.input!, mode: "realistic", scope: "vehicle", vehicles: [vehicle], hidden: new Set(), track: false, mood: "studio" }, { vehicles: [{ pose: { x: 0, y: 0, angle: 0 }, offset: 0 }], track: [] });
