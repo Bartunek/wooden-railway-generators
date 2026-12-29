@@ -4,11 +4,11 @@ import type { Vec3 } from "../../../model/types.ts";
 import { COMPAT } from "../../../shared/compat.ts";
 import { measure } from "../../../shared/hints.ts";
 import { trainDims, vehicleDims } from "./dims.ts";
-import { drawDims, drawNote, INK, type Frame, type Label } from "./drawDims.ts";
+import { drawDims, drawNote, INK, spreadBadges, type Frame, type Label } from "./drawDims.ts";
 import type { ViewInput } from "./input.ts";
 import { layOut, type Layout } from "./layout.ts";
 import { lineFrame } from "./lines.ts";
-import { FOV, namedView, orientation, Rig, VIEWS, type Margin, type ViewName } from "./rig.ts";
+import { FOV, namedView, orientation, projected, Rig, VIEWS, type CameraPose, type Margin, type ViewName } from "./rig.ts";
 import { Accumulator, RealisticScene } from "./realistic.ts";
 import { TechnicalScene } from "./technical.ts";
 
@@ -42,7 +42,7 @@ export class Viewer {
   readonly #abort = new AbortController();
   readonly #watch: ResizeObserver;
   input: ViewInput | null = null;
-  layout: Layout = { vehicles: [], track: [] };
+  layout: Layout = { vehicles: [], track: [], length: 0 };
   #labels: Label[] = [];
   #width = 1;
   #height = 1;
@@ -88,10 +88,13 @@ export class Viewer {
   // -------------------------------------------------------------- what to show
 
   show(input: ViewInput): void {
+    const before = this.input;
+    const boxBefore = this.box();
+    const whole = boxBefore !== null && this.#isWhole(boxBefore, 2);
     this.input = input;
     const specs = input.vehicles.map((v) => v.spec);
     this.layout = input.scope === "vehicle"
-      ? { vehicles: input.vehicles.map(() => ({ pose: { x: 0, y: 0, angle: 0 }, offset: 0 })), track: straightUnder(specs[0]) }
+      ? { vehicles: input.vehicles.map(() => ({ pose: { x: 0, y: 0, angle: 0 }, offset: 0 })), track: straightUnder(specs[0]), length: 0 }
       : layOut(specs, input.shape);
     this.technical.update(input, this.layout, this.renderer.getPixelRatio());
     this.realistic.update(input, this.layout);
@@ -100,15 +103,23 @@ export class Viewer {
     if (!box) return;
     // Start with a good view, and fit again when something quite different is shown.
     const what = `${input.scope}:${input.scope === "train" ? input.shape + input.vehicles.length : input.vehicles[0]?.id}`;
-    if (this.#framed !== what) {
+    const sameThing = this.#framed === what;
+    if (!sameThing) {
       const first = this.#framed === "";
       this.#framed = what;
       this.fit(first ? 0 : 450, first ? { azimuth: 142, elevation: 20 } : undefined);
     }
-    // Things that need more or less room around the vehicle. Changing the kind of picture keeps the camera.
     const around = JSON.stringify([input.dimensions, input.clearance, input.explode > 0]);
-    if (this.#around !== around && this.#around !== "" && this.#auto) requestAnimationFrame(() => this.#auto && this.input && this.fit(250));
+    const aroundChanged = this.#around !== around && this.#around !== "";
     this.#around = around;
+    if (sameThing && before && boxBefore) {
+      // Changing the kind of picture keeps the camera, unless something would be cut off or be tiny.
+      const switched = before.mode !== input.mode;
+      const changed = switched || !boxBefore.equals(box);
+      const cut = whole && !this.#isWhole(box, switched ? 40 : 14);
+      const tiny = this.#auto && this.#frame(box, this.rig.goal).height < 0.62 * this.rig.goal.height;
+      if ((aroundChanged && this.#auto && !switched) || (changed && (cut || tiny))) this.fit(250);
+    }
     this.refresh();
   }
 
@@ -127,16 +138,28 @@ export class Viewer {
       const [x, y] = [box.max.x + 6, COMPAT.tunnelArchRadius.nominal];
       box.expandByPoint(new THREE.Vector3(-x, -9, -y)).expandByPoint(new THREE.Vector3(x, COMPAT.bridgeAboveGrooveFloor.nominal, y));
     }
-    if (input.explode > 0 && input.scope === "vehicle") box.expandByVector(new THREE.Vector3(30, 38, 22).multiplyScalar(input.explode));
+    if (input.explode > 0 && input.scope === "vehicle" && input.mode === "technical") box.expandByVector(new THREE.Vector3(30, 38, 22).multiplyScalar(input.explode));
     return box;
   }
 
   fit(ms: number, view: { azimuth: number; elevation: number } = this.rig.goal): void {
     const box = this.box();
     if (!box) return;
-    this.rig.go(this.rig.frame(box, view, this.#width, this.#height, this.#margin(namedView(view)), this.input!.mode === "realistic"), ms);
+    this.rig.go(this.#frame(box, view), ms);
     this.#auto = true;
     this.refresh();
+  }
+
+  #frame(box: THREE.Box3, view: { azimuth: number; elevation: number }): CameraPose {
+    return this.rig.frame(box, view, this.#width, this.#height, this.#margin(namedView(view)), this.input!.mode === "realistic");
+  }
+
+  /** Is the box, with room for its dimensions, inside the picture where the camera is or will be? */
+  #isWhole(box: THREE.Box3, slack: number): boolean {
+    const { goal } = this.rig;
+    const seen = projected(box, goal, this.#width, this.#height, this.input!.mode === "realistic");
+    const m = this.#margin(namedView(goal));
+    return seen.left >= m.left - slack && seen.top >= m.top - slack && seen.right <= this.#width - m.right + slack && seen.bottom <= this.#height - m.bottom + slack;
   }
 
   /** Room for the buttons on the picture, and for dimensions around the drawing. */
@@ -170,6 +193,7 @@ export class Viewer {
     const parent = this.#canvas.parentElement!;
     const [w, h] = [Math.max(1, parent.clientWidth), Math.max(1, parent.clientHeight)];
     const ratio = Math.min(2, window.devicePixelRatio || 1);
+    const other = w !== this.#width || h !== this.#height;
     this.#width = w;
     this.#height = h;
     this.renderer.setPixelRatio(ratio);
@@ -177,6 +201,7 @@ export class Viewer {
     this.#overlay.width = w * ratio;
     this.#overlay.height = h * ratio;
     if (this.input) this.show(this.input);
+    if (other && this.#auto) this.fit(0);
     this.refresh();
   }
 
@@ -221,6 +246,7 @@ export class Viewer {
     lineFrame.size.value.set(width * ratio, height * ratio);
     // Lines get finer when a whole train is small in the picture.
     lineFrame.ratio = ratio * Math.max(0.5, Math.min(1, height / this.rig.pose.height / 3.4));
+    lineFrame.scale.value = (height * ratio) / this.rig.pose.height;
     this.technical.weigh();
     this.technical.aim(input, new THREE.Vector3(0, 0, 1).applyQuaternion(orientation(this.rig.pose)));
     const background = this.technical.scene.background;
@@ -271,13 +297,15 @@ export class Viewer {
   /** Numbers over the vehicles of a train, the same as in the strip below. */
   #numbers(ctx: CanvasRenderingContext2D, frame: Frame): void {
     const input = this.input!;
-    for (const [i, v] of input.vehicles.entries()) {
+    const at = spreadBadges(input.vehicles.map((v, i) => {
       const { x, y } = this.layout.vehicles[i]!.pose;
       const p = frame.project([x, y, v.model.box.max.z]);
+      return { x: p.x, y: p.y - 22 };
+    }));
+    for (const [i, p] of at.entries()) {
       const on = i === input.selected;
-      const py = p.y - 22;
       ctx.beginPath();
-      ctx.arc(p.x, py, 10.5, 0, 2 * Math.PI);
+      ctx.arc(p.x, p.y, 10.5, 0, 2 * Math.PI);
       ctx.fillStyle = on ? INK.text : INK.paper;
       ctx.fill();
       ctx.strokeStyle = INK.text;
@@ -287,7 +315,7 @@ export class Viewer {
       ctx.font = '600 13px "National Park Variable", sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(String(i + 1), p.x, py + 1);
+      ctx.fillText(String(i + 1), p.x, p.y + 1);
     }
   }
 
@@ -340,7 +368,7 @@ export class Viewer {
     this.#thumbs ??= { scene: new RealisticScene(this.renderer, this.realistic), average: new Accumulator(), target: new THREE.WebGLRenderTarget(width, height) };
     const { scene, average, target } = this.#thumbs;
     target.setSize(width, height);
-    scene.update({ ...this.input!, mode: "realistic", scope: "vehicle", vehicles: [vehicle], hidden: new Set(), track: false, mood: "studio" }, { vehicles: [{ pose: { x: 0, y: 0, angle: 0 }, offset: 0 }], track: [] });
+    scene.update({ ...this.input!, mode: "realistic", scope: "vehicle", vehicles: [vehicle], hidden: new Set(), track: false, mood: "studio" }, { vehicles: [{ pose: { x: 0, y: 0, angle: 0 }, offset: 0 }], track: [], length: 0 });
     const rig = new Rig();
     const { min, max } = vehicle.model.box;
     rig.go(rig.frame(new THREE.Box3().setFromPoints([toWorld(min.toArray()), toWorld(max.toArray())]), { azimuth: 150, elevation: 14 }, width, height, { top: 7, bottom: 7, left: 7, right: 7 }), 0);

@@ -1,6 +1,7 @@
 /** Builds a vehicle on the server and turns the answer into three.js geometry. */
 import * as THREE from "three";
 import type { TrainSpec } from "../../../shared/spec.ts";
+import { withName } from "../state/draft.ts";
 import { getBuffer, getJson, postBuild } from "../api/client.ts";
 import type { BuildResult, Detail, PartResult } from "../api/types.ts";
 import type { EdgesFile, Prepared } from "./prepare.ts";
@@ -46,7 +47,7 @@ function prepare(glb: ArrayBuffer, edges: EdgesFile): Promise<Prepared[]> {
 }
 
 export async function loadVehicle(spec: TrainSpec, detail: Detail, signal: AbortSignal): Promise<VehicleModel> {
-  const result: BuildResult = await postBuild(spec, detail, signal);
+  const result: BuildResult = await postBuild(withName(spec), detail, signal);
   const [glb, edges] = await Promise.all([getBuffer(result.glb, signal), getJson<EdgesFile>(result.edges, signal)]);
   const prepared = await prepare(glb, edges);
   const bodies = prepared.flatMap((p): BodyModel[] => {

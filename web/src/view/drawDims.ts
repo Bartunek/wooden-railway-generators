@@ -1,5 +1,6 @@
 /** Draws dimensions with extension lines, arrows and numbers on a 2D canvas over the model. */
 import type { Vec3 } from "../../../model/types.ts";
+import { showSize } from "../state/fit.ts";
 import type { Dim } from "./dims.ts";
 
 export interface Frame {
@@ -64,13 +65,12 @@ export function drawDims(ctx: CanvasRenderingContext2D, dims: Dim[], frame: Fram
     // Text reads from the bottom or from the right.
     let angle = Math.atan2(dir.y, dir.x);
     if (angle > Math.PI / 2 - 0.02 || angle <= -Math.PI / 2 - 0.02) angle += angle > 0 ? -Math.PI : Math.PI;
-    const number = String(Number(d.value.toFixed(1)));
+    const number = showSize(d.value);
     ctx.font = `650 15px ${FONT}`;
     const wide = ctx.measureText(number).width;
     ctx.font = `450 12.5px ${FONT}`;
     const captionWide = ctx.measureText(d.caption).width + 5;
-    const caption = span > wide + captionWide + 30 || strong;
-    const total = wide + (caption ? captionWide : 0);
+    const total = wide + captionWide;
     let middle = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
     if (tight || total > span - 18) {
       // No room between the arrows: past the end that points up or right.
@@ -88,7 +88,7 @@ export function drawDims(ctx: CanvasRenderingContext2D, dims: Dim[], frame: Fram
     ctx.fillStyle = strong ? INK.strong : INK.text;
     ctx.font = `650 15px ${FONT}`;
     ctx.fillText(number, -total / 2, 1);
-    if (caption) {
+    {
       ctx.fillStyle = strong ? INK.strong : INK.soft;
       ctx.font = `450 12.5px ${FONT}`;
       ctx.fillText(d.caption, -total / 2 + wide + 5, 1.5);
@@ -109,4 +109,22 @@ export function drawNote(ctx: CanvasRenderingContext2D, text: string, x: number,
   ctx.fillRect(align === "left" ? x - 3 : x - w - 3, y - 8, w + 6, 16);
   ctx.fillStyle = color;
   ctx.fillText(text, x, y + 0.5);
+}
+
+/** Moves number badges that would lie on each other into rows, in their order. */
+export function spreadBadges(points: { x: number; y: number }[], gap = 25): { x: number; y: number }[] {
+  const out = points.map((p) => ({ ...p }));
+  const left = new Set(points.keys());
+  while (left.size > 0) {
+    const first = Math.min(...left);
+    const group = [first];
+    left.delete(first);
+    for (const i of group) for (const j of left) if (Math.hypot(points[i]!.x - points[j]!.x, points[i]!.y - points[j]!.y) < gap - 2) { group.push(j); left.delete(j); }
+    if (group.length === 1) continue;
+    group.sort((a, b) => a - b);
+    const x = group.reduce((sum, i) => sum + points[i]!.x, 0) / group.length;
+    const y = Math.min(...group.map((i) => points[i]!.y));
+    for (const [k, i] of group.entries()) out[i] = { x: x + (k - (group.length - 1) / 2) * gap, y };
+  }
+  return out;
 }

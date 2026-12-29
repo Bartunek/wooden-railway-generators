@@ -1,6 +1,6 @@
 /** The one store of the app: document, view settings, models and messages. */
 import { useSyncExternalStore } from "react";
-import { MAX_JSON_LENGTH, parseConsist, parseSpec, safeFileName, serializeConsist, type ConsistSpec, type SpecIssue, type TrainSpec } from "../../../shared/spec.ts";
+import { MAX_JSON_LENGTH, safeFileName, serializeConsist, type ConsistSpec, type TrainSpec } from "../../../shared/spec.ts";
 import { download, getExports, getHealth } from "../api/client.ts";
 import { Builds, type VehicleState } from "../api/builds.ts";
 import type { ExportTarget, Health } from "../api/types.ts";
@@ -9,6 +9,7 @@ import type { DrawStyle, SectionAxis, ViewInput } from "../view/input.ts";
 import type { TrackShape } from "../view/layout.ts";
 import type { MoodName } from "../view/moods.ts";
 import * as doc from "./doc.ts";
+import { parseDraft } from "./draft.ts";
 import { check } from "./fit.ts";
 
 export type Tab = "shape" | "fit" | "parts";
@@ -42,6 +43,8 @@ export interface AppState {
   exports: ExportTarget[] | null;
   /** Counts up when a model arrives. */
   models: number;
+  /** Another tab saved a different train. Nothing is saved here until the user chooses. */
+  conflict: boolean;
   notice: { id: number; kind: "info" | "error"; text: string; details: string[]; undo?: boolean } | null;
 }
 
@@ -65,7 +68,7 @@ function write(key: string, value: string): void {
 
 function savedTrain(): doc.Doc {
   const text = read(STORE_KEY);
-  const train = text ? parseConsist(text) : null;
+  const train = text ? parseDraft(text) : null;
   return train?.ok ? doc.docOf(train.value) : doc.firstDoc();
 }
 function savedView(): ViewSettings {
@@ -84,7 +87,7 @@ function savedView(): ViewSettings {
 
 let state: AppState = {
   history: doc.start(savedTrain()), live: null, param: null, view: savedView(), tab: "shape", dialog: null, catalogOpen: false,
-  hidden: new Set(), highlight: new Set(), link: { status: "waiting", health: null }, exports: null, models: 0, notice: null,
+  hidden: new Set(), highlight: new Set(), link: { status: "waiting", health: null }, exports: null, models: 0, conflict: false, notice: null,
 };
 const listeners = new Set<() => void>();
 
@@ -114,16 +117,43 @@ export function set(change: Partial<AppState>): void {
   if (state.history.present !== before.history.present) {
     remember();
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(save, 300);
+    saveTimer = state.conflict ? undefined : setTimeout(save, 300);
   }
   if (state.history.present !== before.history.present || state.live !== before.live || state.link.status !== before.link.status) request();
   for (const f of listeners) f();
 }
 
-/** Only trains that can be opened again are kept. */
+/** Drafts are kept as they are, also with impossible values: a reload brings back the same train and the same notes. */
 function save(): void {
-  const { train } = state.history.present;
-  if (train.vehicles.every((v) => check(v).issues.length === 0) && train.name.trim() !== "") write(STORE_KEY, serializeConsist(train));
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  if (!state.conflict) write(STORE_KEY, serializeConsist(state.history.present.train));
+}
+
+/** Call once, when the app starts. */
+export function watchStorage(): void {
+  // An edit just before the page closes must not get lost.
+  const flush = () => { if (saveTimer !== undefined) save(); };
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
+  // Only other tabs cause this event.
+  window.addEventListener("storage", (e) => {
+    if (e.key !== STORE_KEY || e.newValue === null) return;
+    if (e.newValue === serializeConsist(state.history.present.train)) {
+      if (state.conflict) set({ conflict: false });
+      return;
+    }
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+    if (!state.conflict) set({ conflict: true });
+  });
+}
+export function settleConflict(use: "other" | "this"): void {
+  const text = use === "other" ? read(STORE_KEY) : null;
+  const train = text === null ? null : parseDraft(text);
+  set({ conflict: false });
+  if (train?.ok) change(() => doc.docOf(train.value));
+  save();
 }
 
 function wanted() {
@@ -172,32 +202,31 @@ export function notify(kind: "info" | "error", text: string, details: string[] =
 
 // ---------------------------------------------------------------- files
 
+/** Which vehicles still need work, in words. */
+const unfinished = (train: ConsistSpec): string[] => train.vehicles.flatMap((v, i) => {
+  const c = check(v);
+  return [...c.issues.map((issue) => `Vehicle ${i + 1}: ${issue.message}`), ...(c.unnamed ? [`Vehicle ${i + 1} has no name.`] : [])];
+});
+
 export function saveFile(): void {
   const { train } = present();
-  const bad = train.vehicles.findIndex((v) => check(v).issues.length > 0);
-  if (bad >= 0) return notify("error", `Vehicle ${bad + 1} cannot be built yet. Fix it before you save.`, check(train.vehicles[bad]!).issues.map((i) => i.message));
-  if (train.name.trim() === "") return notify("error", "Give the train a name before you save it.");
-  download(new Blob([serializeConsist(train)], { type: "application/json" }), `${safeFileName(train.name)}.train.json`);
+  const name = `${safeFileName(train.name)}.train.json`;
+  download(new Blob([serializeConsist(train)], { type: "application/json" }), name);
+  const open = unfinished(train);
+  if (open.length > 0) notify("info", `Saved ${name} as a draft. It still needs some work.`, open.slice(0, 4));
 }
 
 export function openTrain(train: ConsistSpec, text: string): void {
   change(() => doc.docOf(train));
   set({ view: { ...state.view, scope: train.vehicles.length > 1 ? "train" : "vehicle" }, dialog: null });
-  notify("info", text, [], true);
+  notify("info", text, unfinished(train).slice(0, 4), true);
 }
-
-const read1 = (issue: SpecIssue): string => (issue.path ? `${issue.path}: ${issue.message}` : issue.message);
 
 export async function openFile(file: File): Promise<void> {
   if (file.size > MAX_JSON_LENGTH * 4) return notify("error", `${file.name} is too large to be a train.`);
-  const text = await file.text();
-  const train = parseConsist(text);
-  if (train.ok) return openTrain(train.value, `Opened ${train.value.name}.`);
-  // A single vehicle is welcome too.
-  const one = parseSpec(text);
-  if (one.ok) return openTrain({ version: 1, name: one.value.name, vehicles: [one.value] }, `Opened ${one.value.name}.`);
-  const single = /"archetype"/.test(text) && !/"vehicles"/.test(text);
-  notify("error", `${file.name} could not be opened. Your train is unchanged.`, (single ? one.errors : train.errors).slice(0, 6).map(read1));
+  const train = parseDraft(await file.text());
+  if (train.ok) return openTrain(train.value, `Opened ${train.value.name.trim() || "a train without a name"}.`);
+  notify("error", `${file.name} could not be opened. Your train is unchanged.`, train.errors.slice(0, 6).map((e) => (e.path ? `${e.path}: ${e.message}` : e.message)));
 }
 
 // ---------------------------------------------------------------- connection to the local server

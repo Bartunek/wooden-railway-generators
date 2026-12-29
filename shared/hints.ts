@@ -135,6 +135,19 @@ export function measure(spec: TrainSpec): Measures {
   };
 }
 
+/**
+ * Half the gap between the inner corners of two coupled bodies in a curve. The flat coupler ends meet at an angle there,
+ * so they touch at their inner edge, which keeps the bodies further apart than touching middles would.
+ */
+function bodyHalfGap(spec: TrainSpec, radius: number, out = protrusion(spec)): number {
+  const p = spec.params;
+  const y = Math.sqrt(Math.max(0, radius ** 2 - (p.wheelbase / 2) ** 2));
+  const alpha = Math.atan2(p.bodyLength / 2 + out, y);
+  const end = measure(spec).couplerHousingDiameter / 2;
+  const pushed = (end * Math.sin(alpha) * (radius - p.bodyWidth / 2)) / (radius - end);
+  return pushed + coupledHalfGap({ radius, wheelbase: p.wheelbase, bodyLength: p.bodyLength, protrusion: out, width: p.bodyWidth, cornerRadius: p.cornerRadius });
+}
+
 // ---------------------------------------------------------------- ticks and snapping
 
 /** Parameters with one published standard value each. */
@@ -382,7 +395,7 @@ export function evaluate(spec: TrainSpec): Hint[] {
       detail: `The magnets move ${num(sweep.couplerShift)} mm sideways from the track. Up to ${most} is comfortable, judging by BRIO's own proportions. A shorter body or longer wheelbase reduces it.`,
       ...(far ? fix("bodyLength", 2 * Math.sqrt((R + most) ** 2 - y2) - 2 * p.couplerProtrusion, "down") : {}), ...from("couplerShiftOnCurve"),
     });
-    const gapWith = (out: number) => 2 * coupledHalfGap({ radius: R, wheelbase: p.wheelbase, bodyLength: p.bodyLength, protrusion: out, width: p.bodyWidth, cornerRadius: p.cornerRadius });
+    const gapWith = (out: number) => 2 * bodyHalfGap(spec, R, out);
     const gap = gapWith(p.couplerProtrusion);
     const { step, max } = paramDef(spec.archetype, "couplerProtrusion");
     let enough = p.couplerProtrusion;
@@ -552,7 +565,7 @@ export function evaluateConsist(train: ConsistSpec): ConsistReport {
       confidence: "low", sourceIds: ["dshr"],
     });
 
-    const halfGap = (v: TrainSpec) => coupledHalfGap({ radius: R, wheelbase: v.params.wheelbase, bodyLength: v.params.bodyLength, protrusion: v.params.couplerProtrusion, width: v.params.bodyWidth, cornerRadius: v.params.cornerRadius });
+    const halfGap = (v: TrainSpec) => bodyHalfGap(v, R);
     const shift = (v: TrainSpec) => curveSweep({ radius: R, wheelbase: v.params.wheelbase, bodyLength: v.params.bodyLength, totalLength: measure(v).totalLength, width: v.params.bodyWidth }).couplerShift;
     const gap = halfGap(a) + halfGap(b);
     hints.push({

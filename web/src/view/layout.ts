@@ -54,7 +54,10 @@ export function poseOn(path: Path, wheelbase: number, s: number): Pose {
   return { x: (front.x + rear.x) / 2, y: (front.y + rear.y) / 2, angle: Math.atan2(front.y - rear.y, front.x - rear.x) };
 }
 
-const along = (pose: Pose, distance: number) => ({ x: pose.x + Math.cos(pose.angle) * distance, y: pose.y + Math.sin(pose.angle) * distance });
+const along = (pose: Pose, distance: number, side = 0) => ({ x: pose.x + Math.cos(pose.angle) * distance - Math.sin(pose.angle) * side, y: pose.y + Math.sin(pose.angle) * distance + Math.cos(pose.angle) * side });
+
+/** Half the width of the flat end of a coupler, or of the body if it has none. */
+export const endHalfWidth = (spec: TrainSpec): number => (spec.options.coupler === "none" ? spec.params.bodyWidth / 2 - spec.params.cornerRadius : measure(spec).couplerHousingDiameter / 2);
 
 export interface Placed {
   pose: Pose;
@@ -62,7 +65,10 @@ export interface Placed {
   offset: number;
 }
 
-/** Couples the vehicles at their magnet faces, first one in front. */
+/**
+ * Couples the vehicles, first one in front. On straight track the magnet faces lie flat on each other. In a curve they
+ * are at an angle: they touch at their inner edge, and neither reaches into the other.
+ */
 export function placeTrain(specs: TrainSpec[], path: Path, lead = 0): Placed[] {
   const placed: Placed[] = [];
   let s = lead;
@@ -76,13 +82,19 @@ export function placeTrain(specs: TrainSpec[], path: Path, lead = 0): Placed[] {
       continue;
     }
     const previous = specs[i - 1]!;
-    const face = along(before.pose, -measure(previous).totalLength / 2);
-    /** How far the front face still lies ahead of the face it should touch, along the middle heading. */
+    const reach = -measure(previous).totalLength / 2;
+    const [w0, w1] = [endHalfWidth(previous), endHalfWidth(spec)];
+    /** How far the front end reaches past the rear end in front of it. */
     const overlap = (t: number) => {
       const pose = poseOn(path, wheelbase, t);
-      const front = along(pose, half);
       const heading = (pose.angle + before.pose.angle) / 2;
-      return { along: (front.x - face.x) * Math.cos(heading) + (front.y - face.y) * Math.sin(heading), side: -(front.x - face.x) * Math.sin(heading) + (front.y - face.y) * Math.cos(heading) };
+      // Two straight-edged shapes are apart as soon as one direction separates them.
+      const past = [before.pose.angle, heading, pose.angle].map((angle) => {
+        const on = (p: { x: number; y: number }) => p.x * Math.cos(angle) + p.y * Math.sin(angle);
+        return Math.max(on(along(pose, half, w1)), on(along(pose, half, -w1))) - Math.min(on(along(before.pose, reach, w0)), on(along(before.pose, reach, -w0)));
+      });
+      const across = (p: { x: number; y: number }) => p.y * Math.cos(heading) - p.x * Math.sin(heading);
+      return { along: Math.min(...past), side: across(along(pose, half)) - across(along(before.pose, reach)) };
     };
     const rearAxle = s + previous.params.wheelbase;
     s = bisect(rearAxle, rearAxle + 3 * half + measure(previous).totalLength, (t) => overlap(t).along < 0);
@@ -103,12 +115,14 @@ export interface TrackPiece {
 export interface Layout {
   vehicles: Placed[];
   track: TrackPiece[];
+  /** Length of track the train covers, measured along its middle from the first face to the last. */
+  length: number;
 }
 
 /** Everything on track, moved so that the middle of the train is at the origin. */
 export function layOut(specs: TrainSpec[], shape: TrackShape): Layout {
   // While the first models are still being built.
-  if (specs.length === 0) return { vehicles: [], track: [] };
+  if (specs.length === 0) return { vehicles: [], track: [], length: 0 };
   const total = specs.reduce((sum, v) => sum + measure(v).totalLength, 0);
   const margin = 24;
   const R = shape === "straight" ? 0 : COMPAT[shape === "small" ? "curveSmallRadius" : "curveLargeRadius"].nominal;
@@ -132,6 +146,7 @@ export function layOut(specs: TrainSpec[], shape: TrackShape): Layout {
     }
   }
   const vehicles = placeTrain(specs, path, lead);
+  const length = coveredLength(specs, vehicles, path);
   // Turned so that the train as a whole points forward.
   const turn = -Math.atan2(vehicles[0]!.pose.y - vehicles.at(-1)!.pose.y + Math.sin(vehicles[0]!.pose.angle), vehicles[0]!.pose.x - vehicles.at(-1)!.pose.x + Math.cos(vehicles[0]!.pose.angle));
   const turned = (p: Pose): Pose => ({ x: p.x * Math.cos(turn) - p.y * Math.sin(turn), y: p.x * Math.sin(turn) + p.y * Math.cos(turn), angle: p.angle + turn });
@@ -139,7 +154,20 @@ export function layOut(specs: TrainSpec[], shape: TrackShape): Layout {
   const middle = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2;
   const [cx, cy] = [middle(poses.map((p) => p.x)), middle(poses.map((p) => p.y))];
   const shift = (p: Pose): Pose => ({ ...p, x: p.x - cx, y: p.y - cy });
-  return { vehicles: vehicles.map((v, i) => ({ ...v, pose: shift(poses[i]!) })), track: track.map((t) => ({ ...t, start: shift(turned(t.start)) })) };
+  return { vehicles: vehicles.map((v, i) => ({ ...v, pose: shift(poses[i]!) })), track: track.map((t) => ({ ...t, start: shift(turned(t.start)) })), length };
+}
+
+/** From the first face to the last, along the middle of the track. */
+function coveredLength(specs: TrainSpec[], vehicles: Placed[], path: Path): number {
+  const first = along(vehicles[0]!.pose, measure(specs[0]!).totalLength / 2);
+  const last = along(vehicles.at(-1)!.pose, -measure(specs.at(-1)!).totalLength / 2);
+  /** Distance behind the front end of the path of the point beside p. */
+  const beside = (p: { x: number; y: number }) => {
+    if (path.curveLength === 0 || p.x < 0 && p.y < path.radius) return path.curveLength - p.x;
+    const angle = Math.atan2(p.x, path.radius - p.y);
+    return path.curveLength - path.radius * (angle < -1e-9 ? angle + 2 * Math.PI : angle);
+  };
+  return beside(last) - beside(first);
 }
 
 export function fillStraights(needed: number): number[] {

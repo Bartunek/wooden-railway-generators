@@ -41,6 +41,28 @@ export function namedView(p: Pick<CameraPose, "azimuth" | "elevation">): ViewNam
 
 export const orientation = (p: Pick<CameraPose, "azimuth" | "elevation">): THREE.Quaternion => new THREE.Quaternion().setFromEuler(new THREE.Euler(-p.elevation * RAD, p.azimuth * RAD, 0, "YXZ"));
 
+/** The rectangle a box covers in a picture of this size, in pixels. */
+export function projected(box: THREE.Box3, pose: CameraPose, width: number, height: number, perspective: boolean): Margin {
+  const rig = new Rig();
+  rig.go(pose, 0);
+  rig.reach = 1e4;
+  rig.apply(width / height);
+  const camera = perspective ? rig.perspective : rig.ortho;
+  const out = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  for (let i = 0; i < 8; i++) {
+    const v = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
+    // Behind the camera is certainly not in the picture.
+    if (perspective && v.clone().applyMatrix4(camera.matrixWorldInverse).z > -1) return { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+    v.project(camera);
+    const [x, y] = [((v.x + 1) / 2) * width, ((1 - v.y) / 2) * height];
+    out.left = Math.min(out.left, x);
+    out.right = Math.max(out.right, x);
+    out.top = Math.min(out.top, y);
+    out.bottom = Math.max(out.bottom, y);
+  }
+  return out;
+}
+
 export class Rig {
   pose: CameraPose = { target: new THREE.Vector3(), azimuth: 142, elevation: 20, height: 100 };
   readonly ortho = new THREE.OrthographicCamera();
@@ -103,8 +125,9 @@ export class Rig {
     this.perspective.quaternion.copy(q);
     this.perspective.position.copy(target).addScaledVector(back, far);
     this.perspective.aspect = aspect;
-    this.perspective.near = Math.max(1, far - this.reach);
-    this.perspective.far = far + this.reach + 6000;
+    // The table reaches past the camera, so nothing in front of it may be cut away.
+    this.perspective.near = Math.max(1, far / 80);
+    this.perspective.far = far + this.reach + 12000;
     this.perspective.updateProjectionMatrix();
     this.ortho.quaternion.copy(q);
     this.ortho.position.copy(target).addScaledVector(back, this.reach * 2);

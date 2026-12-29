@@ -111,7 +111,7 @@ describe("curves", () => {
   });
   it("finds bodies that collide when coupled", () => {
     expect(severity("coupled-gap-small")).toBe("ok");
-    const hint = get(make({ couplerProtrusion: 5, cornerRadius: 0 }), "coupled-gap-small");
+    const hint = get(make({ couplerProtrusion: 4.5, cornerRadius: 0, bodyWidth: 40 }), "coupled-gap-small");
     expect(hint?.severity).toBe("bad");
     expect(hint?.fix?.param).toBe("couplerProtrusion");
   });
@@ -272,7 +272,7 @@ describe("a coupled train", () => {
     expect(find(train(plain), "coupling-missing:0")).toBeUndefined();
   });
   it("finds collisions between different vehicles in the small curve", () => {
-    const short = createSpec("boxcar", undefined, { params: { couplerProtrusion: 5, cornerRadius: 0 } });
+    const short = createSpec("boxcar", undefined, { params: { couplerProtrusion: 4.5, cornerRadius: 0, bodyWidth: 40 } });
     expect(find(train(short, short), "coupled-gap:0")?.severity).toBe("bad");
     expect(find(train(createSpec("steam"), createSpec("tender")), "coupled-gap:0")?.severity).toBe("ok");
   });

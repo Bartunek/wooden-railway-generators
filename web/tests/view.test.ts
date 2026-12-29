@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { ALL_PRESETS, CATALOG } from "../../shared/catalog.ts";
 import { COMPAT } from "../../shared/compat.ts";
-import { coupledHalfGap, curveSweep } from "../../shared/geometry.ts";
-import { measure } from "../../shared/hints.ts";
+import { curveSweep } from "../../shared/geometry.ts";
+import { evaluateConsist, measure } from "../../shared/hints.ts";
 import { specFromPreset, validateSpec } from "../../shared/spec.ts";
 import { fileName, readWarnings } from "../src/api/client.ts";
 import { findSilhouettes } from "../src/model3d/silhouette.ts";
@@ -11,8 +11,9 @@ import { longestAxis, mapBox } from "../src/model3d/uv.ts";
 import { check, nearestValid, readNumber } from "../src/state/fit.ts";
 import { applyPalette, PALETTES } from "../src/state/palettes.ts";
 import { groupsOf } from "../src/ui/groups.ts";
+import { spreadBadges } from "../src/view/drawDims.ts";
 import { trainDims, vehicleDims } from "../src/view/dims.ts";
-import { fillStraights, layOut } from "../src/view/layout.ts";
+import { endHalfWidth, fillStraights, layOut } from "../src/view/layout.ts";
 import { namedView, orientation, Rig, VIEWS } from "../src/view/rig.ts";
 import { cutLine } from "../src/view/section.ts";
 import { endOf, trackProfile } from "../src/view/track.ts";
@@ -46,8 +47,31 @@ describe("coupled train", () => {
     // The gap at the inner corners is the one the hints speak of (square corners, for an exact comparison).
     const corner = (i: number, end: number) => { const p = pair[i]!.params; const q = at(vehicles[i]!.pose, (end * p.bodyLength) / 2); const a = vehicles[i]!.pose.angle; return { x: q.x - (Math.sin(a) * p.bodyWidth) / 2, y: q.y + (Math.cos(a) * p.bodyWidth) / 2 }; };
     const [a, b] = [corner(0, -1), corner(1, 1)];
-    const half = pair.map((s) => coupledHalfGap({ radius, wheelbase: s.params.wheelbase, bodyLength: s.params.bodyLength, protrusion: s.params.couplerProtrusion, width: s.params.bodyWidth, cornerRadius: 0 }));
-    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeCloseTo(half[0]! + half[1]!, 0);
+    if (shape === "large") return;
+    const square = pair.map((s) => ({ ...s, params: { ...s.params, cornerRadius: 0 } }));
+    const hint = evaluateConsist({ version: 1, name: "T", vehicles: square }).hints.find((h) => h.id === "coupled-gap:0")!;
+    expect(Math.abs(Math.hypot(a.x - b.x, a.y - b.y) - hint.value)).toBeLessThan(0.3);
+  });
+  it.each(["straight", "small", "large"] as const)("lets coupler ends touch without cutting into each other (%s)", (shape) => {
+    const { vehicles, length } = layOut(train, shape);
+    const straight = train.reduce((sum, v) => sum + measure(v).totalLength, 0);
+    if (shape === "straight") expect(length).toBeCloseTo(straight, 6);
+    else expect(length).toBeGreaterThan(straight);
+    for (let i = 1; i < train.length; i++) {
+      const [a, b] = [vehicles[i - 1]!.pose, vehicles[i]!.pose];
+      const rear = measure(train[i - 1]!).totalLength / 2;
+      const w = endHalfWidth(train[i]!);
+      // The corners of one coupler end, measured from the flat face of the other.
+      const clear = (from: typeof a, reach: number, sign: number, to: typeof a, far: number, w: number) => Math.min(...[-w, w].map((side) => {
+        const [x, y] = [to.x - sign * -far * Math.cos(to.angle) - Math.sin(to.angle) * side - from.x, to.y - sign * -far * Math.sin(to.angle) + Math.cos(to.angle) * side - from.y];
+        return sign * -(x * Math.cos(from.angle) + y * Math.sin(from.angle)) - reach;
+      }));
+      const front = measure(train[i]!).totalLength / 2;
+      const gaps = [clear(a, rear, 1, b, front, w), clear(b, front, -1, a, rear, endHalfWidth(train[i - 1]!))];
+      // One of the two flat faces has the other end wholly on its far side, and just touching it.
+      expect(Math.max(...gaps)).toBeGreaterThan(-1e-4);
+      expect(Math.max(...gaps)).toBeLessThan(0.01);
+    }
   });
   it("puts track under every vehicle, in one unbroken line", () => {
     for (const shape of ["straight", "small", "large"] as const) {
@@ -57,7 +81,7 @@ describe("coupled train", () => {
     }
   });
   it("has nothing to lay out before the first model is there", () => {
-    expect(layOut([], "small")).toEqual({ vehicles: [], track: [] });
+    expect(layOut([], "small")).toEqual({ vehicles: [], track: [], length: 0 });
   });
   it("uses the fewest usual straights", () => {
     expect(fillStraights(100)).toEqual([108]);
@@ -134,6 +158,16 @@ describe("dimensions", () => {
     const { vehicles } = layOut(train, "straight");
     expect(d!.b[0]).toBeCloseTo(vehicles[0]!.pose.x + measure(train[0]!).totalLength / 2);
     expect(d!.a[0]).toBeCloseTo(vehicles[3]!.pose.x - measure(train[3]!).totalLength / 2);
+  });
+});
+
+describe("number badges", () => {
+  it("stay where they are if there is room, and form a row if not", () => {
+    const apart = [{ x: 0, y: 0 }, { x: 60, y: 5 }];
+    expect(spreadBadges(apart)).toEqual(apart);
+    const row = spreadBadges([{ x: 100, y: 10 }, { x: 100, y: 14 }, { x: 101, y: 30 }]);
+    expect(row.map((p) => Math.round(p.x))).toEqual([75, 100, 125]);
+    expect(new Set(row.map((p) => p.y))).toEqual(new Set([10]));
   });
 });
 

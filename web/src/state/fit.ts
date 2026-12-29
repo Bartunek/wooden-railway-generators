@@ -1,6 +1,7 @@
 /** What the hints add up to, and ways out of impossible values. Pure. */
 import { CATALOG, type OptionValue } from "../../../shared/catalog.ts";
 import { evaluate, paramSeverity, type Hint, type Severity } from "../../../shared/hints.ts";
+import { shapeIssues, withName } from "./draft.ts";
 import { validateSpec, type SpecIssue, type TrainSpec } from "../../../shared/spec.ts";
 
 export type Verdict = "impossible" | "bad" | "warn" | "fits";
@@ -10,6 +11,8 @@ export interface Check {
   /** Empty when the vehicle can be built. */
   issues: SpecIssue[];
   hints: Hint[];
+  /** The shape is fine, but it still needs a name before it can be exported. */
+  unnamed: boolean;
   verdict: Verdict;
 }
 
@@ -19,9 +22,9 @@ const known = new WeakMap<TrainSpec, Check>();
 export function check(spec: TrainSpec): Check {
   const found = known.get(spec);
   if (found) return found;
-  const valid = validateSpec(spec);
-  const hints = valid.ok ? evaluate(spec) : [];
-  const result: Check = { spec, issues: valid.ok ? [] : valid.errors, hints, verdict: valid.ok ? verdictOf(hints) : "impossible" };
+  const issues = shapeIssues(spec);
+  const hints = issues.length === 0 ? evaluate(spec) : [];
+  const result: Check = { spec, issues, hints, unnamed: spec.name.trim() === "", verdict: issues.length === 0 ? verdictOf(hints) : "impossible" };
   known.set(spec, result);
   return result;
 }
@@ -40,7 +43,7 @@ export function nearestValid(spec: TrainSpec, path: string): { path: string; val
   const works = (value: number): boolean => {
     if (value < def.min - 1e-9 || value > def.max + 1e-9) return false;
     const next = group === "params" ? { ...spec, params: { ...spec.params, [key]: value } } : { ...spec, options: { ...spec.options, [key]: value as OptionValue } };
-    return validateSpec(next).ok;
+    return validateSpec(withName(next)).ok;
   };
   const base = Math.round(from / step);
   for (let i = 0; i <= reach; i++)
@@ -57,3 +60,5 @@ export function readNumber(text: string): number | null {
   return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(clean) ? Number(clean) : null;
 }
 export const showNumber = (value: number): string => String(Number(value.toFixed(2)));
+/** Sizes of the finished thing: a tenth of a millimetre is as fine as anyone can make or measure it. */
+export const showSize = (value: number): string => String(Number(value.toFixed(1)));

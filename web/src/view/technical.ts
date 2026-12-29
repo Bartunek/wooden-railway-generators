@@ -4,6 +4,7 @@ import type { Vec3 } from "../../../model/types.ts";
 import { COMPAT } from "../../../shared/compat.ts";
 import { measure } from "../../../shared/hints.ts";
 import type { BodyModel } from "../model3d/load.ts";
+import { CLEARANCE_ENDS } from "./dims.ts";
 import { explodeOffset } from "./explode.ts";
 import { colorOf, type ShownVehicle, type ViewInput } from "./input.ts";
 import type { Layout } from "./layout.ts";
@@ -57,7 +58,7 @@ interface Node {
   /** Lines that make up the drawing, by style. */
   edges: THREE.Mesh;
   outline: THREE.Mesh;
-  behind: THREE.Mesh;
+  behind: THREE.Mesh[];
   stencil: THREE.Mesh[];
   cap: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   cut: THREE.Mesh;
@@ -76,7 +77,8 @@ export class TechnicalScene {
   readonly #lines = {
     edge: new LineMaterial({ color: INK, width: 1.35 }),
     outline: new LineMaterial({ color: INK, width: 1.5, outline: true }),
-    behind: new LineMaterial({ color: "#8497a3", width: 0.9, dash: 4, behind: true }),
+    behind: new LineMaterial({ color: "#7d909c", width: 0.9, dash: 4, behind: true }),
+    behindOutline: new LineMaterial({ color: "#7d909c", width: 0.9, dash: 4, behind: true, outline: true }),
     cut: new LineMaterial({ color: "#101b22", width: 1.9 }),
     track: new LineMaterial({ color: "#a9793f", width: 1.2 }),
     fine: new LineMaterial({ color: "#3f8258", width: 1.3, dash: 7 }),
@@ -113,6 +115,7 @@ export class TechnicalScene {
       const edges = lineObject(lineGeometry(body.edges), this.#lines.edge, 2001);
       const behind = lineObject(edges.geometry as THREE.InstancedBufferGeometry, this.#lines.behind, 2000);
       const outline = lineObject(lineGeometry(body.silhouettes.ends, body.silhouettes.normals), this.#lines.outline, 2001);
+      const behindOutline = lineObject(outline.geometry as THREE.InstancedBufferGeometry, this.#lines.behindOutline, 2000);
       const stencil = this.#stencilMaterials.map((m) => {
         const s = new THREE.Mesh(body.geometry, m);
         s.renderOrder = i + 1;
@@ -126,12 +129,11 @@ export class TechnicalScene {
       cap.renderOrder = i + 1.5;
       cap.onAfterRender = (renderer) => renderer.clearStencil();
       const cut = lineObject(lineGeometry(new Float32Array(6)), this.#lines.cut, 2002);
-      part.add(mesh, edges, behind, outline, ...stencil, cut);
+      part.add(mesh, edges, behind, behindOutline, outline, ...stencil, cut);
       // The cap lies in the cutting plane, whatever happens to the part.
-      part.userData["cap"] = cap;
       this.scene.add(cap);
       group.add(part);
-      return { body, group: part, fill, edges, outline, behind, stencil, cap, cut };
+      return { body, group: part, fill, edges, outline, behind: [behind, behindOutline], stencil, cap, cut };
     });
     this.#root.add(group);
     return { model: v.model, group, nodes };
@@ -178,7 +180,7 @@ export class TechnicalScene {
         n.fill.uniforms["shade"]!.value = paper && !lit ? 0 : 1;
         (n.cap.material.uniforms["color"]!.value as THREE.Color).copy(paper ? new THREE.Color("#eef2ef") : color.clone().lerp(new THREE.Color("#ffffff"), 0.45));
         n.cap.material.uniforms["gap"]!.value = 9 * ratio;
-        n.behind.visible = input.style === "hidden";
+        for (const b of n.behind) b.visible = input.style === "hidden";
       }
     }
     for (const [id, v] of this.#vehicles)
@@ -209,7 +211,7 @@ export class TechnicalScene {
     const key = s ? `${s.axis}:${s.at}:${input.explode}` : "";
     const moved = key !== this.#cutKey;
     this.#cutKey = key;
-    for (const m of [this.#lines.edge, this.#lines.outline, this.#lines.behind, ...this.#stencilMaterials]) m.clippingPlanes = this.#planes;
+    for (const m of [this.#lines.edge, this.#lines.outline, this.#lines.behind, this.#lines.behindOutline, ...this.#stencilMaterials]) m.clippingPlanes = this.#planes;
     for (const v of this.#vehicles.values())
       for (const n of v.nodes) {
         n.fill.clippingPlanes = this.#planes;
@@ -255,7 +257,7 @@ export class TechnicalScene {
     if (!input.clearance) return;
     const v = input.vehicles[0];
     if (!v) return;
-    const x = measure(v.spec).totalLength / 2 + 6;
+    const x = measure(v.spec).totalLength / 2 + CLEARANCE_ENDS;
     const loop = (points: [number, number][], closed: boolean): number[] => {
       const out: number[] = [];
       for (const at of [-x, x]) for (let i = 0; i < points.length - (closed ? 0 : 1); i++) { const q = points[(i + 1) % points.length]!; out.push(at, ...points[i]!, at, ...q); }

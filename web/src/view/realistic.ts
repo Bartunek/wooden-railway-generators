@@ -76,7 +76,7 @@ export class RealisticScene {
     this.#renderer = renderer;
     this.#rooms = twin ? twin.#rooms : new Map();
     this.#root.rotation.x = -Math.PI / 2;
-    this.#floor = new THREE.Mesh(new THREE.CircleGeometry(4200, 72), new THREE.MeshPhysicalMaterial());
+    this.#floor = new THREE.Mesh(new THREE.CircleGeometry(12000, 96), new THREE.MeshPhysicalMaterial());
     this.#floor.rotation.x = -Math.PI / 2;
     this.#floor.receiveShadow = true;
     this.#floor.userData["floor"] = true;

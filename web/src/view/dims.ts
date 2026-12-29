@@ -22,6 +22,9 @@ export interface Dim {
   row: number;
 }
 
+/** The clearance lines stick out this far past the couplers, in mm. */
+export const CLEARANCE_ENDS = 6;
+
 export function vehicleDims(spec: TrainSpec, view: ViewName | null, azimuth: number, track: boolean): Dim[] {
   const p = spec.params;
   const m = measure(spec);
@@ -34,7 +37,8 @@ export function vehicleDims(spec: TrainSpec, view: ViewName | null, azimuth: num
   const r = p.wheelDiameter / 2;
 
   if (view === "side") {
-    const side = track ? Math.max(L, 0) : L;
+    // Past the ends of the clearance lines.
+    const side = track ? L + CLEARANCE_ENDS : L;
     return [
       dim("wheelbase", "wheelbase", "wheelbase", p.wheelbase, [-wb, 0, r], [wb, 0, r], down, under, 0),
       ...(coupled ? [dim("body", "bodyLength", "body", p.bodyLength, [-B, 0, p.deckHeight], [B, 0, p.deckHeight], down, under, 1)] : []),
@@ -47,11 +51,12 @@ export function vehicleDims(spec: TrainSpec, view: ViewName | null, azimuth: num
   }
   if (view === "front") {
     const side = track ? Math.max(widest, COMPAT.trackWidth.nominal / 2) : widest;
+    const wall = track ? Math.max(side, COMPAT.tunnelArchRadius.nominal) : side;
     return [
       dim("gauge", "gauge", "gauge", p.gauge, [0, -p.gauge / 2, 0], [0, p.gauge / 2, 0], down, under, 0),
       dim("width", "bodyWidth", "width", p.bodyWidth, [0, -W, p.deckHeight], [0, W, p.deckHeight], down, under, 1),
-      dim("wheel", "wheelDiameter", "wheel", p.wheelDiameter, [0, -p.gauge / 2, 0], [0, -p.gauge / 2, p.wheelDiameter], [0, -1, 0], side, 0),
-      dim("height", m.highestParam, "overall height", H, [0, -p.gauge / 2, 0], [0, 0, H], [0, -1, 0], side, 1),
+      dim("wheel", "wheelDiameter", "wheel", p.wheelDiameter, [0, -p.gauge / 2, 0], [0, -p.gauge / 2, p.wheelDiameter], [0, -1, 0], wall, 0),
+      dim("height", m.highestParam, "overall height", H, [0, -p.gauge / 2, 0], [0, 0, H], [0, -1, 0], wall, 1),
       ...(coupled ? [dim("coupler", "couplerHeight", "magnet centre", p.couplerHeight, [L, p.gauge / 2, 0], [L, 0, p.couplerHeight], [0, 1, 0], side, 0)] : []),
       dim("tread", "wheelWidth", "tread", p.wheelWidth, [0, (p.gauge - p.wheelWidth) / 2, p.wheelDiameter / 2], [0, (p.gauge + p.wheelWidth) / 2, p.wheelDiameter / 2], [0, 0, 1], H, 0),
     ];
