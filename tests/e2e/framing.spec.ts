@@ -111,19 +111,20 @@ test("many edits do not pile up graphics memory", async ({ page }) => {
   await open(page);
   const live = () => page.evaluate(() => ({ ...(window as unknown as { live: { buffers: number; textures: number } }).live }));
   const views = page.getByRole("group", { name: "Kind of picture" }).getByRole("button");
-  const round = async (from: number) => {
+  /** 14 shapes, more than the app keeps, so every one is loaded again each time. The view goes back and forth. */
+  const round = async () => {
     for (let i = 0; i < 14; i++) {
-      await setNumber(page, "height", String(from + (i % 7) * 0.5));
+      await setNumber(page, "height", String(42 + i * 0.5));
       if (i % 3 === 0) await views.nth(i % 2).click();
       await ready(page);
     }
   };
-  await round(42);
+  // Fill the store of recent models first: that is meant to grow.
+  await round();
   const first = await live();
-  await round(45.5);
-  await round(42);
+  await round();
+  await round();
   const last = await live();
   expect(last.textures).toBeLessThanOrEqual(first.textures + 4);
-  // A full cache of models, and not more.
-  expect(last.buffers).toBeLessThan(first.buffers * 1.3);
+  expect(last.buffers).toBeLessThanOrEqual(first.buffers * 1.05);
 });
