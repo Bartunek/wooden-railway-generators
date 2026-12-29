@@ -30,7 +30,12 @@ const LIGHTING = {
 async function make(id: string, folder: string, designs: boolean): Promise<void> {
   const spec = specFromPreset(id);
   const plan = buildCommands(spec);
-  if (designs) await build(plan, { save: join(LIBRARY, `${id}.sc`) });
+  if (designs) {
+    const design = join(LIBRARY, `${id}.sc`);
+    // SolidCraft would keep an existing file as .sc.bak beside the new one.
+    await rm(design, { force: true });
+    await build(plan, { save: design });
+  }
 
   const { totalLength, overallHeight } = measure(spec);
   // One scale for all vehicles, so that a long one looks long, unless it would not fit the picture.
