@@ -17,9 +17,10 @@ export function gondola(b: Builder, spec: TrainSpec): void {
   b.derive("wallSide", "bodyWidth / 2 - wallInset", "Outside of the side walls");
   b.derive("wallCorner", "max(0 mm, cornerRadius - wallInset)", "Rounding of the wall corners");
   b.derive("floorTop", "deckHeight + 3.6 mm", "Top of the floor, thick enough for the dowels");
-  b.derive("insideSide", "wallSide - wallThickness", "Half the width inside, at the top");
-  b.derive("insideEnd", "wallEnd - wallThickness", "Half the length inside");
-  b.derive("insideCorner", "max(0.6 mm, wallCorner - wallThickness)", "Rounding of the corners inside");
+  b.derive("wall", ribs > 0 ? "max(wallThickness, 1.8 mm + printClearance)" : "wallThickness", "Thickness of the walls. Thin ones are thicker where ribs are let into them");
+  b.derive("insideSide", "wallSide - wall", "Half the width inside, at the top");
+  b.derive("insideEnd", "wallEnd - wall", "Half the length inside");
+  b.derive("insideCorner", "max(0.6 mm, wallCorner - wall)", "Rounding of the corners inside");
   b.count("wallLean", "cos(wallAngle) / sin(wallAngle)", "How far the inner walls lean for each mm of height");
 
   roundedBox(b, BODY, ["-wallEnd", "wallEnd"], ["-wallSide", "wallSide"], ["deckHeight", "height"], "Z", "wallCorner");
@@ -27,13 +28,13 @@ export function gondola(b: Builder, spec: TrainSpec): void {
   block(b, inside, "0 mm", "height + 1 mm");
   b.combine("Hollow", "cut", BODY, [inside]);
   const edge: Expr3[] = b.v("wallCorner") >= 0.1 ? [["wallEnd", 0, "height"]] : [["wallEnd", 0, "height"], ["-wallEnd", 0, "height"], [0, "wallSide", "height"], [0, "-wallSide", "height"]];
-  if (ribs === 0) b.round("Top edge", BODY, "min(edgeRadius, 0.35 * wallThickness)", edge);
+  if (ribs === 0) b.round("Top edge", BODY, "min(edgeRadius, 0.35 * wall)", edge);
   dowelJoint(b, "Body front", CHASSIS, BODY, ["bodyLength / 4", 0, "deckHeight"]);
   dowelJoint(b, "Body rear", CHASSIS, BODY, ["-bodyLength / 4", 0, "deckHeight"]);
 
   if (ribs > 0) {
     b.derive("railHeight", "min(2.4 mm, 0.25 * (height - deckHeight))", "Height of the rail above the ribs");
-    ribCage(b, "Ribs", BODY, { z: ["deckHeight", "height"], rail: "railHeight", wall: "wallThickness", count: ribs });
+    ribCage(b, "Ribs", BODY, { z: ["deckHeight", "height"], rail: "railHeight", count: ribs });
     b.part("Ribs", { label: "Rail and ribs", slot: "ribs", role: "detail", print: { at: ["bodyLength / 2 - 0.7 * (ribDepth + ribSink)", 0, "height"], down: "Z", note: "Print upside down, on the rail, no supports. Slide it onto the body from above." } });
   }
   load(b, spec);

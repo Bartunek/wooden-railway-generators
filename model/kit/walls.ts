@@ -26,12 +26,12 @@ export function rim(b: Builder, body: string, o: { opening: Span; side: string; 
   return hole;
 }
 
-/** Vertical ribs under a rail, one flat part for each side, let into the wall. The outline can be trimmed by `trim` before it is copied. */
-export function ribFrames(b: Builder, names: [string, string], walls: string, o: { x: Span; z: Span; rail: Expr; wall: Expr; count: number; trim?: (body: string, gap: string) => void }): void {
+/** Vertical ribs under a rail, one flat part for each side, let 0.6 mm into the wall. The outline can be trimmed by `trim` before it is copied. */
+export function ribFrames(b: Builder, names: [string, string], walls: string, o: { x: Span; z: Span; rail: Expr; count: number; trim?: (body: string, gap: string) => void }): void {
   const [left, right] = names;
-  b.derive("ribSink", `min(0.6 mm, (${o.wall}) - 1.2 mm)`, "How deep the ribs are let into the walls");
+  b.derive("ribSink", "0.6 mm", "How deep the ribs are let into the walls");
   b.derive("ribPitch", `((${o.x[1]}) - (${o.x[0]})) / ${o.count}`, "Distance between the ribs");
-  b.derive("ribWide", "min(2.6 mm, 0.42 * ribPitch)", "Width of a rib");
+  b.derive("ribWide", "max(min(1.25 mm, 0.5 * ribPitch), min(2.6 mm, 0.42 * ribPitch))", "Width of a rib");
   const inner = "bodyWidth / 2 - ribDepth - ribSink";
   /** The recess runs out past the walls above and below. */
   const make = (body: string, gap: string, outer: string, past: string) => {
@@ -53,11 +53,11 @@ export function ribFrames(b: Builder, names: [string, string], walls: string, o:
  * A rail all around the top of the walls with ribs hanging from it on both sides, in one part that slides on from above.
  * It follows the body's rounded corners. The walls must stand `ribDepth` inside the body's outline.
  */
-export function ribCage(b: Builder, body: string, walls: string, o: { z: Span; rail: Expr; wall: Expr; count: number }): void {
-  b.derive("ribSink", `min(0.6 mm, (${o.wall}) - 1.2 mm)`, "How deep the rail and ribs are let into the walls");
+export function ribCage(b: Builder, body: string, walls: string, o: { z: Span; rail: Expr; count: number }): void {
+  b.derive("ribSink", "0.6 mm", "How deep the rail and ribs are let into the walls");
   b.derive("ribEnd", "bodyLength / 2 - max(1 mm, cornerRadius) - 0.5 mm", "End of the row of ribs, from the middle");
   b.derive("ribPitch", `2 * ribEnd / ${o.count}`, "Distance between the ribs");
-  b.derive("ribWide", "min(2.6 mm, 0.42 * ribPitch)", "Width of a rib");
+  b.derive("ribWide", "max(min(1.25 mm, 0.5 * ribPitch), min(2.6 mm, 0.42 * ribPitch))", "Width of a rib");
   const [low, high] = o.z;
   const make = (name: string, gap: string, out: string, past: string, corner: string) => {
     const inside = `${name} inside`;

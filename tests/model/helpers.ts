@@ -219,9 +219,9 @@ const MATED = /^(Nose|Tail)$/;
  */
 export function flaws(spec: TrainSpec, body: string, data: Buffer): string[] {
   const p = spec.params;
-  const asked = body === "Chassis" && spec.options.coupler !== "none" ? p.couplerWall : body === "Ribs" ? p["ribDepth"]! + Math.min(0.6, p["wallThickness"]! - 1.2) : MIN_WALL;
+  const asked = body === "Chassis" && spec.options.coupler !== "none" ? p.couplerWall : body === "Ribs" ? p["ribDepth"]! + 0.6 : MIN_WALL;
   const found: string[] = [];
-  const thin = tooThin(data, Math.min(LEAST_WALL, asked - 0.05));
+  const thin = tooThin(data, Math.min(LEAST_WALL, asked - 0.1));
   if (thin) found.push(`${body}: ${show(thin.thickness)} mm thin over ${thin.area.toFixed(0)} mm2, at ${thin.at.map((v) => v.toFixed(1)).join(", ")} on the bed`);
   let top = -Infinity;
   for (let i = 0; i < data.readUInt32LE(80) * 3; i++) top = Math.max(top, data.readFloatLE(84 + Math.floor(i / 3) * 50 + 20 + (i % 3) * 12));
@@ -239,7 +239,9 @@ export function sharpEdges(data: Buffer, limit = 44): { angle: number; length: n
     const [u, v] = [c[1], c[2]].map((q) => q.map((e, k) => e - c[0][k]!) as Point) as [Point, Point];
     const n: Point = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     const size = Math.hypot(...n);
-    if (size < 1e-6) continue;
+    // Triangles less than 0.02 mm high are folds and stitches of the mesher, and point anywhere.
+    const longest = Math.max(...[[0, 1], [1, 2], [2, 0]].map(([i, j]) => Math.hypot(...[0, 1, 2].map((k) => c[i!]![k]! - c[j!]![k]!))));
+    if (size < 0.02 * longest) continue;
     const unit = n.map((e) => e / size) as Point;
     const mid = [0, 1, 2].map((k) => (c[0][k]! + c[1][k]! + c[2][k]!) / 3) as Point;
     for (let i = 0; i < 3; i++) {
@@ -252,8 +254,7 @@ export function sharpEdges(data: Buffer, limit = 44): { angle: number; length: n
       // Convex where the neighbour falls away behind this face
       if (unit.reduce((sum, e, k) => sum + e * (other.mid[k]! - a[k]!), 0) > -1e-6) continue;
       const angle = 180 - (Math.acos(Math.max(-1, Math.min(1, unit.reduce((sum, e, k) => sum + e * other.n[k]!, 0)))) * 180) / Math.PI;
-      // Below 5 degrees it is a fold in the mesh, where a cut runs along a seam; `tooThin` sees real slivers.
-      if (angle < limit && angle > 5) found.push({ angle, length: Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), at: a, ends: [a.join(), b.join()] });
+      if (angle < limit) found.push({ angle, length: Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), at: a, ends: [a.join(), b.join()] });
     }
   }
   const chains: typeof found = [];

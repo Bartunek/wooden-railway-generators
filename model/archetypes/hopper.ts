@@ -21,11 +21,12 @@ export function hopper(b: Builder, spec: TrainSpec): void {
   b.count("slopeRun", "cos(hopperAngle) / sin(hopperAngle)", "How far the ends slope inwards for each mm of depth");
   b.derive("slopeEnd", "wallEnd - (slopeTop - deckHeight) * slopeRun", "Half the length of the hopper at the deck");
   b.derive("floorTop", "deckHeight + 3.6 mm", "Top of the floor, thick enough for the dowels");
-  b.derive("insideCorner", "max(0.6 mm, wallCorner - wallThickness)", "Rounding of the corners inside");
+  b.derive("wall", ribs > 0 ? "max(wallThickness, 1.8 mm + printClearance)" : "wallThickness", "Thickness of the walls. Thin ones are thicker where ribs are let into them");
+  b.derive("insideCorner", "max(0.6 mm, wallCorner - wall)", "Rounding of the corners inside");
 
   funnel(b, BODY, "0 mm", ["deckHeight", "wallTop"], "wallCorner");
   const inside = "Inside";
-  funnel(b, inside, "wallThickness", ["floorTop", "height + 1 mm"], "insideCorner");
+  funnel(b, inside, "wall", ["floorTop", "height + 1 mm"], "insideCorner");
   b.combine("Hollow", "cut", BODY, [inside]);
   gussets(b);
   b.derive("dowelReach", "min(bodyLength / 4, slopeEnd - 3 mm)", "Distance of the dowels from the middle");
@@ -38,16 +39,16 @@ export function hopper(b: Builder, spec: TrainSpec): void {
     const names: [string, string] = ["Ribs left", "Ribs right"];
     b.derive("ribEnd", "wallEnd - max(1 mm, wallCorner) - 0.3 mm", "End of the rib frames, from the middle");
     ribFrames(b, names, BODY, {
-      x: ["-ribEnd", "ribEnd"], z: ["deckHeight", "wallTop"], rail: "min(1.6 mm, 0.4 * rimHeight)", wall: "wallThickness", count: ribs,
+      x: ["-ribEnd", "ribEnd"], z: ["deckHeight", "wallTop"], rail: "min(1.6 mm, 0.4 * rimHeight)", count: ribs,
       // The ribs end where the slopes do
       trim: (body, gap) => b.prism(`${body} slopes`, { intersect: body }, { plane: "XZ", span: ["-bodyWidth", "2 * bodyWidth"], points: outline(gap === "0 mm" ? "0.3 mm" : "-1 mm", ["deckHeight - 1 mm", "height"]) }),
     });
     b.part(names[0], { label: "Ribs", slot: "ribs", role: "detail", copies: [names[1]], print: { at: ["-ribEnd + ribPitch / 2", "bodyWidth / 2", "wallTop - 0.5 mm"], down: "Y", note: "Lies on its outer face, no supports." } });
   }
-  const opening: Span = ["wallThickness - wallEnd", "wallEnd - wallThickness"];
+  const opening: Span = ["wall - wallEnd", "wallEnd - wall"];
   const hole = rim(b, RIM_PART, {
-    opening, side: "wallSide - wallThickness", top: "height", corner: "insideCorner",
-    trimLip: (lip) => b.prism(`${lip} slopes`, { intersect: lip }, { plane: "XZ", span: ["-bodyWidth", "bodyWidth"], points: outline("wallThickness + printClearance", ["deckHeight", "height + 1 mm"]) }),
+    opening, side: "wallSide - wall", top: "height", corner: "insideCorner",
+    trimLip: (lip) => b.prism(`${lip} slopes`, { intersect: lip }, { plane: "XZ", span: ["-bodyWidth", "bodyWidth"], points: outline("wall + printClearance", ["deckHeight", "height + 1 mm"]) }),
   });
   const kind = spec.options["load"];
   if (kind !== "none") {
@@ -58,13 +59,13 @@ export function hopper(b: Builder, spec: TrainSpec): void {
     b.derive("loadEdge", "height - 0.8 mm", "Where the load meets the rim");
     b.derive("loadRun", kind === "gravel" ? "0.85 * loadSide" : "0.62 * loadSide", "Length of the heap's slopes");
     roundedBox(b, LOAD, ["-loadEnd", "loadEnd"], ["-loadSide", "loadSide"], ["floorTop", "loadTop + 2 mm"], "Z", "loadCorner");
-    b.prism("Load slopes", { intersect: LOAD }, { plane: "XZ", span: ["-bodyWidth", "bodyWidth"], points: outline("wallThickness + printClearance", ["floorTop - 1 mm", "height + 40 mm"]) });
+    b.prism("Load slopes", { intersect: LOAD }, { plane: "XZ", span: ["-bodyWidth", "bodyWidth"], points: outline("wall + printClearance", ["floorTop - 1 mm", "height + 40 mm"]) });
     heap(b, LOAD, { x: ["-loadEnd", "loadEnd"], side: "loadSide", edge: "loadEdge", top: "loadTop", floor: "floorTop", corner: "loadCorner", run: "loadRun", kind: kind as HeapKind });
     b.part(LOAD, { slot: "load", role: "cargo", print: { at: [0, 0, "floorTop"], down: "-Z", supports: b.v("slopeRun") > 1.01 ? "needed" : "none", note: b.v("slopeRun") > 1.01 ? "Stands on its flat underside. Its flat ends need supports." : "Stands on its flat underside, no supports." } });
   }
   const steep = b.v("slopeRun") <= 1.01;
   b.part(BODY, { slot: "body", role: "body", print: { at: [0, "chassisWidth / 4 + 1 mm", "deckHeight"], down: "-Z", supports: steep ? "none" : "needed", note: steep ? "Stands on its floor, no supports." : "Stands on its floor. Ends flatter than 45 degrees need supports." } });
-  b.part(RIM_PART, { slot: "ribs", role: "body", print: { at: [0, "(bodyWidth / 2 + wallSide - wallThickness - 1.2 mm - printClearance) / 2", "height"], down: "Z", note: "Print upside down, lip up." } });
+  b.part(RIM_PART, { slot: "ribs", role: "body", print: { at: [0, "(bodyWidth / 2 + wallSide - wall - 1.2 mm - printClearance) / 2", "height"], down: "Z", note: "Print upside down, lip up." } });
   declareChassis(b, spec);
 }
 
@@ -89,7 +90,7 @@ function gussets(b: Builder): void {
   b.derive("gussetFoot", "slopeEnd + 0.7 * (wallEnd - slopeEnd)", "How far the webs under the sloping ends reach");
   const web = "Web";
   const lift = "1 mm";
-  const points: [Expr, Expr][] = [["slopeEnd - 1 mm", "deckHeight"], ["gussetFoot", "deckHeight"], ["gussetFoot", `deckHeight + (gussetFoot - slopeEnd) / slopeRun + min(${lift}, 0.4 * wallThickness)`], ["slopeEnd - 1 mm", `deckHeight + min(${lift}, 0.4 * wallThickness)`]];
+  const points: [Expr, Expr][] = [["slopeEnd - 1 mm", "deckHeight"], ["gussetFoot", "deckHeight"], ["gussetFoot", `deckHeight + (gussetFoot - slopeEnd) / slopeRun + min(${lift}, 0.4 * wall)`], ["slopeEnd - 1 mm", `deckHeight + min(${lift}, 0.4 * wall)`]];
   if (b.v("gussetFoot - slopeEnd") < 1.5) return;
   for (const [end, sign] of [["front", ""], ["rear", "-1 * "]] as const)
     b.prism(`${web} ${end}`, { join: BODY }, { plane: "XZ", span: ["-1.4 mm", "1.4 mm"], points: points.map(([x, z]) => [`${sign}(${x})`, z]) });
