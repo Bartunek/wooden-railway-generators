@@ -23,7 +23,10 @@ export function roof(b: Builder, body: string, x: Span, o: { corner: Expr; ends:
   const sides: Expr3[] = [[middle, side, "height - roofRise"], [middle, `-${side}`, "height - roofRise"]];
   // A rounded corner makes the end and side edges one smooth chain.
   const chained = b.v(o.corner) >= 0.1;
-  b.round(`${body} edges`, body, "roofRound", [[x[0], 0, "height"], ...(chained && o.ends === "both" ? [] : [[x[1], 0, "height"] as Expr3]), ...(chained ? [] : sides)]);
+  // Edges that meet at sharp corners are rounded one after the other: together they fail on steep arches.
+  if (!chained) b.round(`${body} side edges`, body, "roofRound", sides);
+  b.round(`${body} rear edge`, body, "roofRound", [[x[0], 0, "height"]]);
+  if (!chained || o.ends === "rear") b.round(`${body} front edge`, body, "roofRound", [[x[1], 0, "height"]]);
 }
 
 /** Ribs on top of the side walls that drop into grooves in the roof, so that it sits straight when glued. */

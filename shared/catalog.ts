@@ -608,7 +608,7 @@ const list: Archetype[] = [
     label: "Boxcar", kind: "wagon",
     description: "Covered goods wagon with sliding doors.",
     defaults: WAGON,
-    least: { height: 30 },
+    least: { height: 31 },
     params: {
       wallThickness,
       roofRadius: roofRadius(35),
