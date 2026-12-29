@@ -7,9 +7,12 @@ import { safeFileName } from "../../shared/spec.ts";
 import { readGlb } from "../glb.ts";
 import { zip, type ZipEntry } from "../zip.ts";
 import { BLUE, GREY, readDxf, RED, writeDxf, writeSvg, type Layer, type P2 } from "./drawing.ts";
-import { hardware, header, SAFETY, text } from "./notes.ts";
-import { FINE, outline, shadow } from "./outline.ts";
+import { hardware, header, safety, text } from "./notes.ts";
+import { FINE, outline, shadow, wide } from "./outline.ts";
 import { breathe, cancel, made, mm, withFolder, type Exporter } from "./types.ts";
+
+/** Narrower openings are left out: they are gaps between parts seen edge-on, and no cutter makes them. */
+const LEAST_OPENING = 1;
 
 interface View {
   name: "side" | "top" | "front";
@@ -67,7 +70,7 @@ export const cncProfiles: Exporter = {
       }
       for (const [i, subject] of subjects.entries()) {
         const { outer, holes } = outline(subject.bodies.map((b) => shadows.get(b)!));
-        const layers: Layer[] = [{ name: "OUTLINE", color: RED, paths: outer }, { name: "HOLES", color: BLUE, paths: holes }];
+        const layers: Layer[] = [{ name: "OUTLINE", color: RED, paths: outer }, { name: "HOLES", color: BLUE, paths: wide(holes, LEAST_OPENING) }];
         if (options["edges"]) layers.push({ name: "EDGES", color: GREY, paths: readDxf(await readFile(file(i, view), "utf8")).map((e) => e.path) });
         const name = `${subject.name}/${subject.name}-${view.name}`;
         files.push({ name: `${name}.dxf`, data: writeDxf(layers) }, { name: `${name}.svg`, data: writeSvg(layers, `${subject.label}, ${view.name}`) });
@@ -80,9 +83,9 @@ export const cncProfiles: Exporter = {
     const notes = text(
       header(design),
       ["2D PROFILES", "1 drawing unit = 1 mm. Every part is drawn where it sits in the vehicle: X 0 is the middle, height 0 is the floor of the track groove.",
-        "Layer OUTLINE: outer contour. Layer HOLES: openings that go right through. Layer EDGES: visible inner edges, not for cutting.",
+        `Layer OUTLINE: outer contour. Layer HOLES: openings that go right through. Openings narrower than ${LEAST_OPENING} mm are left out, because no cutter fits. Layer EDGES: visible inner edges, not for cutting.`,
         "The outlines are the shadow of each part, with no allowance for the tool. Rounded edges and pockets are not in a flat outline: finish them by hand, or mill from the STEP file."],
-      ["PARTS", ...sizes], hardware(design), SAFETY,
+      ["PARTS", ...sizes], hardware(design), safety(design),
     );
     return { data: zip([...files, { name: "README.txt", data: notes }]), warnings: [] };
   }),

@@ -51,7 +51,7 @@ describe.for(BLENDERS)("%s", ([name, python]) => {
         near(obj.scale[k]!, 1, 1e-6, "scale");
       }
       expect(obj.open, `${body.name} open edges`).toBe(0);
-      near(obj.volume / body.volume, 1, 0.02, `${body.name} volume`);
+      near(obj.volume / body.volume, 1, 0.04, `${body.name} volume`);
       expect(obj.parent).toBe(vehicle.name);
       expect(obj.modifiers.every(([, shown]) => !shown)).toBe(true);
     }

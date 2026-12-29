@@ -5,11 +5,13 @@
 # Command line: blender --python import_train.py
 #
 # The scene works in mm: 1 Blender unit = 1 mm.
+# Run it again, or run the one of another vehicle, and that vehicle is coupled behind the last one.
 # Afterwards the sidebar of the 3D view (key N) has a "Train" tab with the STL export.
 
 import json
 import math
 import os
+import re
 import struct
 
 import bpy
@@ -33,13 +35,13 @@ def folder_of_this_script():
     text = getattr(space, "text", None)
     if text is not None and text.filepath:
         candidates.append(os.path.dirname(bpy.path.abspath(text.filepath)))
-    for text in bpy.data.texts:
-        if text.filepath:
-            candidates.append(os.path.dirname(bpy.path.abspath(text.filepath)))
     if "__file__" in globals():
         candidates.append(os.path.dirname(os.path.abspath(__file__)))
         # In the Text Editor __file__ can be "file.blend/import_train.py".
         candidates.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    for text in bpy.data.texts:
+        if text.filepath:
+            candidates.append(os.path.dirname(bpy.path.abspath(text.filepath)))
     if bpy.data.filepath:
         candidates.append(os.path.dirname(bpy.data.filepath))
     for folder in candidates:
@@ -60,6 +62,8 @@ def set_units(scene):
                     if space.type == "VIEW_3D":
                         space.clip_start = 0.1
                         space.clip_end = 10000
+                        # Shows the red of the markers.
+                        space.shading.wireframe_color_type = "OBJECT"
 
 
 def hide_start_cube():
@@ -81,7 +85,7 @@ def move_to(obj, collection):
     collection.objects.link(obj)
 
 
-def import_meshes(path):
+def import_meshes(path, names):
     """Loads the GLB and returns {body name: object} with meshes in mm, in vehicle coordinates."""
     # The importer converts metres with the scene's unit scale, so start from a known one.
     bpy.context.scene.unit_settings.scale_length = 1.0
@@ -100,7 +104,11 @@ def import_meshes(path):
             obj.data = obj.data.copy()
         obj.data.transform(world)
         obj.matrix_world = Matrix.Identity(4)
-        bodies[obj.name] = obj
+        # Blender adds .001 to names that the scene already holds.
+        name = obj.name if obj.name in names else re.sub(r"\.\d+$", "", obj.name)
+        if name in bodies or name not in names:
+            raise RuntimeError(f"model.glb and train.json do not belong together: {obj.name}")
+        bodies[name] = obj
     for obj in added:
         if obj.type != "MESH":
             bpy.data.objects.remove(obj, do_unlink=True)
@@ -170,12 +178,19 @@ def add_zones(zones, collection, objects):
             obj.matrix_parent_inverse = part.matrix_world.inverted()
         obj.matrix_world = world
         obj.display_type = "WIRE"
+        obj.color = (1.0, 0.03, 0.03, 1.0)
         obj.show_in_front = True
         obj.hide_render = True
         obj.hide_select = True
         obj.lock_location = obj.lock_rotation = obj.lock_scale = (True, True, True)
         obj["train_zone"] = zone["kind"]
         obj["note"] = zone.get("note", "")
+
+
+def last_rear(scene):
+    """X of the rear coupler face of the last vehicle in the scene, or None."""
+    rears = [root.location.x - root["train_length"] / 2 for root in scene.objects if "train_length" in root]
+    return min(rears) if rears else None
 
 
 def build(folder):
@@ -185,13 +200,15 @@ def build(folder):
     if bpy.context.object is not None and bpy.context.object.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
 
-    bodies = import_meshes(os.path.join(folder, "model.glb"))
+    rear = last_rear(scene)
+    bodies = import_meshes(os.path.join(folder, "model.glb"), {body for part in train["parts"] for body in part["bodies"]})
     set_units(scene)
     hide_start_cube()
     top = new_collection(train["name"], scene.collection)
     root = bpy.data.objects.new(train["name"], None)
     root.empty_display_type = "ARROWS"
     root.empty_display_size = 15
+    root["train_length"] = train["length"]
     top.objects.link(root)
 
     roles = {}
@@ -209,6 +226,7 @@ def build(folder):
             obj.parent = root
             obj["train_label"] = part["label"]
             obj["train_role"] = role
+            obj["train_body"] = body
             obj["train_quantity"] = part["quantity"]
             # Copies of a part are printed from the first one.
             obj["train_print"] = bool(part["printable"] and index == 0)
@@ -226,6 +244,9 @@ def build(folder):
     add_zones(train["zones"], locked, objects)
     locked.hide_select = True
     locked.color_tag = "COLOR_01"
+    if rear is not None:
+        # Couplers meet face to face.
+        root.location.x = rear - train["length"] / 2
     bpy.context.view_layer.update()
     for obj in bpy.context.selected_objects:
         obj.select_set(False)
@@ -257,6 +278,7 @@ def export_parts(folder, lay_flat=True, only_selected=False):
     to_mm = bpy.context.scene.unit_settings.scale_length * 1000
     paths = []
     used = set()
+    several = sum(1 for o in bpy.context.scene.objects if "train_length" in o) > 1
     for obj in bpy.context.scene.objects:
         if obj.type != "MESH" or not obj.get("train_print") or (only_selected and not obj.select_get()):
             continue
@@ -279,6 +301,8 @@ def export_parts(folder, lay_flat=True, only_selected=False):
             triangles.append((a, c, b) if flipped else (a, b, c))
         evaluated.to_mesh_clear()
         name = f"{safe_name(obj.get('train_label', obj.name))}-x{obj.get('train_quantity', 1)}"
+        if several and obj.parent is not None:
+            name = f"{safe_name(obj.parent.name)}-{name}"
         if name in used:
             name = f"{safe_name(obj.name)}-x{obj.get('train_quantity', 1)}"
         used.add(name)

@@ -64,6 +64,11 @@ export const fineMeshes = (design: Design, signal: AbortSignal | undefined, chor
   return new Map(readGlb(await readFile(path)).map((m) => [m.name, m]));
 });
 
+/** Openings that no cutter fits into, here narrower than `width`, are not worth a contour. */
+export function wide(holes: Path[], width: number): Path[] {
+  return holes.filter((hole) => inflatePathsD([flatten(hole, 0.01).map(([x, y]) => ({ x, y })).reverse()], -width / 2, JoinType.Miter, EndType.Polygon, 2, 6).length > 0);
+}
+
 /** What one body covers, seen square to the drawing axes. */
 export function shadow(body: BodyMesh, project: (x: number, y: number, z: number) => P2): PathsD {
   return unionD(rim(body, project), FillRule.NonZero, 6);

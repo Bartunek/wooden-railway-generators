@@ -3,9 +3,10 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Vec3 } from "../../model/index.ts";
 import { rebuild } from "../../model/solidcraft.ts";
+import { measure } from "../../shared/hints.ts";
 import { zip } from "../zip.ts";
 import { readGlb, type BodyMesh } from "../glb.ts";
-import { hardware, header, SAFETY, text } from "./notes.ts";
+import { hardware, header, safety, text } from "./notes.ts";
 import { cancel, withFolder, type Exporter } from "./types.ts";
 
 /** Middle of the surface: tells a mirrored copy from a moved one. */
@@ -54,7 +55,7 @@ export const blender: Exporter = {
       return part.functionalZones.map((z) => ({ body, kind: z.kind, centre: place(z.centre), axis: place(z.axis, true), diameter: z.size.diameter, length: z.size.length, ...(z.note ? { note: z.note } : {}) }));
     }));
     const data = {
-      format: 1, name: spec.name, units: "mm", axes: "X forward, Y left, Z up, Z 0 at the floor of the track groove",
+      format: 1, name: spec.name, length: measure(spec).totalLength, units: "mm", axes: "X forward, Y left, Z up, Z 0 at the floor of the track groove",
       parts: plan.parts.map((p) => ({
         label: p.label, bodies: p.bodies, role: p.role, material: p.material, color: spec.colors[p.slot], quantity: p.quantity, printable: p.printable,
         ...(p.print ? { print_rotation: p.print.rotation, print_note: p.print.note } : {}), ...(p.purchase ? { purchase: p.purchase } : {}),
@@ -64,15 +65,19 @@ export const blender: Exporter = {
     const readme = text(
       header(design),
       ["BLENDER (4.2 LTS or newer)", "1. Unpack this zip into a folder.", "2. In Blender open the Scripting workspace, choose Text > Open and pick import_train.py.", "3. Press the Run Script button (or Alt+P).",
+        "Run the script of another vehicle in the same scene and it is coupled behind the last one.",
         "The vehicle appears in mm, sorted into collections. 1 Blender unit is 1 mm."],
       ["RESHAPING", "Body parts and details have two modifiers that are switched off: \"Soft edges\" rounds the corners, \"Even mesh for sculpting\" makes an even mesh. Apply the second one before you sculpt.",
         "The collection \"Do not sculpt\" shows every bore, pocket, hole and running surface as a wire. Keep the material around them as it is, or the vehicle will not fit together or run.",
         "Sidebar (key N) > Train > Export parts to STL writes your changed parts in mm, turned for printing."],
-      hardware(design), SAFETY,
+      hardware(design), safety(design),
     );
-    return {
-      data: zip([{ name: "model.glb", data: glb }, { name: "train.json", data: JSON.stringify(data, null, 2) }, { name: "import_train.py", data: await readFile(join(import.meta.dirname, "import_train.py")) }, { name: "README.txt", data: readme }]),
-      warnings: [],
-    };
+    const files = [{ name: "model.glb", data: glb }, { name: "train.json", data: JSON.stringify(data, null, 2) }, { name: "import_train.py", data: await readFile(join(import.meta.dirname, "import_train.py")) }, { name: "README.txt", data: readme }];
+    return { data: zip(files), files, warnings: [] };
   }),
+  // One script brings in every vehicle, in order.
+  train: async (order) => [
+    { name: "import_whole_train.py", data: await readFile(join(import.meta.dirname, "import_whole_train.py")) },
+    { name: "train-order.json", data: JSON.stringify({ format: 1, folders_from_front: order }, null, 2) },
+  ],
 };

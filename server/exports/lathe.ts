@@ -4,10 +4,10 @@ import type { PartInfo, Vec3 } from "../../model/index.ts";
 import { safeFileName } from "../../shared/spec.ts";
 import type { BodyMesh } from "../glb.ts";
 import { zip, type ZipEntry } from "../zip.ts";
-import { arcOf, area, bounds, GREY, RED, writeDxf, writeSvg, type Layer, type P2, type Path } from "./drawing.ts";
-import { hardware, header, SAFETY, text } from "./notes.ts";
+import { arcOf, area, bounds, flatten, GREY, RED, writeDxf, writeSvg, type Layer, type P2, type Path } from "./drawing.ts";
+import { hardware, header, safety, text } from "./notes.ts";
 import { fineMeshes, nest, section, toPath } from "./outline.ts";
-import { breathe, mm, type Exporter } from "./types.ts";
+import { breathe, measured, mm, type Exporter } from "./types.ts";
 
 export interface Turned {
   axis: 0 | 1 | 2;
@@ -96,6 +96,29 @@ export function halfProfile(mesh: BodyMesh, { axis, centre }: Turned): { outer: 
   return { ...nest(best.map((p) => ({ closed: true, segments: p.segments.map((s) => ({ a: shift(s.a), b: shift(s.b), bulge: s.bulge })) }))), start };
 }
 
+/** Volume of the turned blank: each corner pair of the profile sweeps a ring (Pappus). */
+export const turnedVolume = (paths: Path[]): number =>
+  2 * Math.PI * paths.reduce((sum, path) => sum + flatten(path, 0.005).reduce((s, [x, y], i, all) => { const [p, q] = all[(i + 1) % all.length]!; return s + ((x * q - p * y) * (y + q)) / 6; }, 0), 0);
+
+/** Where a ring is open: from and to in degrees about the axis, 0 at the first cross direction. Null when it goes all the way round. */
+export function gapOf(mesh: BodyMesh, { axis, centre }: Turned): { from: number; to: number } | null {
+  const along: Vec3 = [0, 0, 0];
+  along[axis] = 1;
+  const material = Array.from({ length: 360 }, (_, i) => {
+    const out: Vec3 = [0, 0, 0];
+    out[(axis + 1) % 3] = Math.cos(((i + 0.5) * Math.PI) / 180);
+    out[(axis + 2) % 3] = Math.sin(((i + 0.5) * Math.PI) / 180);
+    return section(mesh, { origin: centre, x: along, y: out }).some((loop) => loop.some((p) => p[1] > 0.01));
+  });
+  // The longest run without material, also across 360 degrees
+  let [from, length, run] = [0, 0, 0];
+  for (let i = 0; i < 720; i++) {
+    run = material[i % 360] ? 0 : run + 1;
+    if (run > length && run <= 360) [from, length] = [i - run + 1, run];
+  }
+  return length ? { from: from % 360, to: (from + length) % 360 || 360 } : null;
+}
+
 /** What to turn, from left to right: cylinders, tapers and rounds. Faces square to the axis are left out. */
 export function steps(paths: Path[]): { from: number; to: number; text: string }[] {
   return paths.flatMap((p) => p.segments).filter((s) => Math.abs(s.a[0] - s.b[0]) > 0.02 && Math.max(s.a[1], s.b[1]) > 0.02).map((s) => {
@@ -106,6 +129,20 @@ export function steps(paths: Path[]): { from: number; to: number; text: string }
     const size = Math.abs(l[1] - r[1]) < 0.005 && !arc ? `diameter ${mm(l[1] + r[1])}` : `diameter ${mm(2 * l[1])} to ${mm(2 * r[1])}${arc ? `, rounded with radius ${mm(arc.radius)}` : ", straight taper"}`;
     return { from: l[0], to: r[0], text: `${inner ? "inside " : "outside"}  ${size}` };
   }).sort((a, b) => a.from - b.from || a.to - b.to);
+}
+
+const gapSize = ({ from, to }: { from: number; to: number }): number => (to - from + 360) % 360;
+
+function openRing(gap: { from: number; to: number }, radius: number, axis: 0 | 1 | 2, share: number): string {
+  const size = gapSize(gap);
+  // Directions as people see them on the vehicle
+  const names = [["to the left", "up"], ["up", "to the front"], ["to the front", "to the left"]][axis]!;
+  const middle = ((gap.from + size / 2) * Math.PI) / 180;
+  const [u, v] = [Math.cos(middle), Math.sin(middle)];
+  const opposite: Record<string, string> = { "to the left": "to the right", up: "down", "to the front": "to the rear" };
+  const towards = Math.abs(u) > Math.abs(v) ? (u > 0 ? names[0]! : opposite[names[0]!]!) : v > 0 ? names[1]! : opposite[names[1]!]!;
+  const chord = size < 180 ? `, ${mm(2 * radius * Math.sin((size * Math.PI) / 360), 1)} mm wide on the outside` : "";
+  return `THIS IS AN OPEN RING. The profile makes a full one, ${Math.round((share - 1) * 100)} % too much. After turning, cut out ${size} degrees${chord} and keep ${360 - size}. In the vehicle the gap faces ${towards}.`;
 }
 
 export const cncLathe: Exporter = {
@@ -139,14 +176,18 @@ export const cncLathe: Exporter = {
       const name = safeFileName(part.label, "part");
       const file = files.some((f) => f.name === `${name}.dxf`) ? `${name}-${files.length}` : name;
       files.push({ name: `${file}.dxf`, data: writeDxf(layers) }, { name: `${file}.svg`, data: writeSvg(layers, `${part.label}, half profile`) });
+      const share = turnedVolume(paths) / measured(design, part.body).volume;
+      const gap = share > 1.02 ? gapOf(mesh, turned) : null;
       const spoked = part.role === "wheel" && design.spec.options.wheelStyle === "spoked";
       const rest = spoked ? "Cut the openings between the spokes afterwards: the profile runs through a spoke."
-        : turned.share < 0.985 ? `About ${Math.round((1 - turned.share) * 100)} % of the surface is not round (flats, seats, cross holes): make it after turning, from the STEP file or the 2D profiles.` : "";
-      if (turned.share < 0.985 && !spoked) warnings.push(`${part.label} is not completely round. The README says what is left to do after turning.`);
+        : gap ? openRing(gap, max[1], turned.axis, share)
+        : turned.share < 0.985 || share > 1.02 ? `About ${Math.round((1 - turned.share) * 100)} % of the surface is not round (flats, seats, cross holes): make it after turning, from the STEP file or the 2D profiles.` : "";
+      if (gap && !spoked) warnings.push(`${part.label} is an open ring. The profile turns a full ring: cut out ${gapSize(gap)} degrees of it afterwards.`);
+      else if (rest && !spoked) warnings.push(`${part.label} is not completely round. The README says what is left to do after turning.`);
       tables.push([`${part.label.toUpperCase()} (${file}.dxf)`, `Make ${part.quantity}. Length ${mm(max[0])} mm, largest diameter ${mm(2 * max[1])} mm.${part.purchased ? " This part can also be bought." : ""}`,
         ...steps(paths).map((s) => `  ${mm(s.from).padStart(7)} to ${mm(s.to).padStart(7)}  ${s.text}`), ...(rest ? [rest] : [])]);
     }
-    const notes = text(header(design), ["LATHE PROFILES", "1 drawing unit = 1 mm. X runs along the axis from the left end, Y is the radius. Layer CENTRELINE is the axis.", "The tables list positions along the axis and diameters in mm."], ...tables, hardware(design), SAFETY);
+    const notes = text(header(design), ["LATHE PROFILES", "1 drawing unit = 1 mm. X runs along the axis from the left end, Y is the radius. Layer CENTRELINE is the axis.", "The tables list positions along the axis and diameters in mm."], ...tables, hardware(design), safety(design));
     return { data: zip([...files, { name: "README.txt", data: notes }]), warnings };
   },
 };

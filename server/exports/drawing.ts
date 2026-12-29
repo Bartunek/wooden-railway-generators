@@ -1,4 +1,5 @@
 /** 2D drawings in mm: reading SolidCraft's view drawings, and writing DXF and SVG at true scale. */
+import { xml } from "./types.ts";
 
 export type P2 = [number, number];
 /** A line, or an arc: `bulge` is the tangent of a quarter of its angle, positive when it turns left. */
@@ -251,14 +252,13 @@ export function writeSvg(layers: Layer[], title: string): string {
     });
     return `M${at(path.segments[0]!.a)}${steps.join("")}${path.closed ? "Z" : ""}`;
   };
-  const escape = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${n(w)}mm" height="${n(h)}mm" viewBox="0 0 ${n(w)} ${n(h)}"><title>${escape(title)}</title>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${n(w)}mm" height="${n(h)}mm" viewBox="0 0 ${n(w)} ${n(h)}"><title>${xml(title)}</title>`,
     ...layers.map((l) => [
-      `<g id="${escape(l.name)}" fill="none" stroke="${l.color[1]}" stroke-width="0.1">`,
+      `<g id="${xml(l.name)}" fill="none" stroke="${l.color[1]}" stroke-width="0.1">`,
       ...l.paths.map((p) => `<path d="${draw(p)}"/>`),
-      ...(l.labels ?? []).map((t) => `<text x="${n(t.at[0] - x0)}" y="${n(y1 - t.at[1])}" font-family="sans-serif" font-size="${n(t.height)}" fill="${l.color[1]}" stroke="none">${escape(t.text)}</text>`),
+      ...(l.labels ?? []).map((t) => `<text x="${n(t.at[0] - x0)}" y="${n(y1 - t.at[1])}" font-family="sans-serif" font-size="${n(t.height)}" fill="${l.color[1]}" stroke="none">${xml(t.text)}</text>`),
       "</g>",
     ].join("\n")),
     "</svg>\n",

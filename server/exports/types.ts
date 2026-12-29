@@ -6,6 +6,7 @@ import type { PartInfo } from "../../model/index.ts";
 import type { BodyMeasure } from "../../model/solidcraft.ts";
 import type { OptionValue } from "../../shared/catalog.ts";
 import type { Design } from "../builds.ts";
+import type { ZipEntry } from "../zip.ts";
 
 export interface ExportOption {
   key: string;
@@ -36,7 +37,10 @@ export interface Job {
 }
 
 export interface Exporter extends ExportInfo {
-  run(job: Job): Promise<{ data: Buffer; warnings: string[] }>;
+  /** `files` are the contents of a zip that is unpacked into a folder when it is part of a train. */
+  run(job: Job): Promise<{ data: Buffer; warnings: string[]; files?: ZipEntry[] }>;
+  /** Files for a whole train, next to the vehicles' folders, which are given from front to rear with repeats. */
+  train?(order: string[]): Promise<ZipEntry[]>;
 }
 
 export async function withFolder<T>(work: (folder: string) => Promise<T>): Promise<T> {
@@ -59,6 +63,11 @@ export const measured = (design: Design, body: string): BodyMeasure => {
 
 export const made = (design: Design): PartInfo[] => design.plan.parts.filter((p) => p.printable);
 export const bought = (design: Design): PartInfo[] => design.plan.parts.filter((p) => p.purchased);
+
+/** Text for XML and SVG. Only the five named references: some 3MF readers refuse numeric ones. Characters XML forbids are left out. */
+export const xml = (text: string): string =>
+  text.toWellFormed().replace(/[^\t\n\r\x20-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, "")
+    .replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
 
 export const mm = (value: number, digits = 2): string => String(Number(value.toFixed(digits)));
 

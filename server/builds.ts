@@ -13,6 +13,7 @@ import { FolderCache } from "./files.ts";
 import { mergeGlb, readGlb, sharpEdges } from "./glb.ts";
 import { SessionPool } from "./pool.ts";
 import { split } from "./shards.ts";
+import { fitsSmallPartsCylinder } from "./small-parts.ts";
 
 export type Detail = "draft" | "fine";
 
@@ -37,6 +38,8 @@ export interface Design {
   plan: BuildPlan;
   sc: string;
   bodies: BodyMeasure[];
+  /** Bodies that fit the small-parts cylinder of the toy safety rules. */
+  small: string[];
 }
 
 /** The result of one script: some of the bodies. */
@@ -53,7 +56,7 @@ const edgesOf = (glb: Buffer): Piece["edges"] => Object.fromEntries(readGlb(glb)
 const MAX_PIECES = 300;
 
 /** Raise this when the files in the cache change their meaning. */
-const FORMAT = 1;
+const FORMAT = 2;
 const CHORD: Record<Detail, number> = { draft: 0.05, fine: 0.01 };
 const MAX_JOBS = 40;
 
@@ -245,14 +248,17 @@ export class BuildService {
     if (!folder) {
       this.#admit();
       folder = await this.#designing.run(id, signal, (s) => this.#designs.add(id, async (target) => {
-        const { results } = await build(plan, { save: join(target, "design.sc"), after: [MEASURE], signal: s });
+        const mesh = join(target, "mesh.glb");
+        const { results } = await build(plan, { save: join(target, "design.sc"), after: [MEASURE, exportGlb(mesh, "draft")], signal: s });
         const bodies = readMeasure(results[0]);
         const open = bodies.filter((b) => !b.closed);
         if (open.length) throw new ApiError(500, "build-failed", `SolidCraft made an open shape: ${open.map((b) => b.name).join(", ")}. Change the last value you edited.`);
-        await writeFile(join(target, "bodies.json"), JSON.stringify(bodies));
+        const small = readGlb(await readFile(mesh)).filter(fitsSmallPartsCylinder).map((m) => m.name);
+        await rm(mesh);
+        await writeFile(join(target, "bodies.json"), JSON.stringify({ bodies, small }));
       }));
     }
-    return { spec, plan, sc: join(folder, "design.sc"), bodies: JSON.parse(await readFile(join(folder, "bodies.json"), "utf8")) as BodyMeasure[] };
+    return { spec, plan, sc: join(folder, "design.sc"), ...(JSON.parse(await readFile(join(folder, "bodies.json"), "utf8")) as Pick<Design, "bodies" | "small">) };
   }
 }
 

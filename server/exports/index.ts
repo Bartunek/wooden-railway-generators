@@ -5,7 +5,7 @@ import { CATALOG, type OptionValue } from "../../shared/catalog.ts";
 import { safeFileName, type ConsistSpec, type TrainSpec } from "../../shared/spec.ts";
 import type { BuildService } from "../builds.ts";
 import { ApiError } from "../errors.ts";
-import { zip } from "../zip.ts";
+import { zip, type ZipEntry } from "../zip.ts";
 import { blender } from "./blender.ts";
 import { glb, solidcraft, step } from "./cad.ts";
 import { cncLathe } from "./lathe.ts";
@@ -21,6 +21,7 @@ export interface ExportFile {
   type: string;
   data: Buffer;
   warnings: string[];
+  files?: ZipEntry[];
 }
 
 const TYPES: Record<string, string> = {
@@ -66,10 +67,10 @@ function readOptions(exporter: Exporter, input: unknown): Record<string, OptionV
 async function run(service: BuildService, spec: TrainSpec, exporter: Exporter, options: Record<string, OptionValue>, signal: AbortSignal | undefined): Promise<ExportFile> {
   const name = safeFileName(spec.name, spec.archetype);
   const design = await service.design(spec, signal);
-  const { data, warnings } = await exporter.run({ design, options, signal, name });
+  const { data, warnings, files } = await exporter.run({ design, options, signal, name });
   // Only the zip archives need to say what they hold.
   const suffix = exporter.extension === "zip" ? `-${exporter.target}` : "";
-  return { name: `${name}${suffix}.${exporter.extension}`, type: TYPES[exporter.extension] ?? "application/octet-stream", data, warnings };
+  return { name: `${name}${suffix}.${exporter.extension}`, type: TYPES[exporter.extension] ?? "application/octet-stream", data, warnings, ...(files ? { files } : {}) };
 }
 
 export function exportVehicle(service: BuildService, spec: TrainSpec, target: unknown, options: unknown, signal?: AbortSignal): Promise<ExportFile> {
@@ -96,13 +97,17 @@ export async function exportTrain(service: BuildService, consist: ConsistSpec, t
   await Promise.all([0, 1, 2].map(async () => {
     for (let next; (next = waiting.shift()); ) files[next[0]] = await run(service, next[1].spec, exporter, options, signal);
   }));
-  const names = files.map((file, i) => `${String(i + 1).padStart(2, "0")}-${file.name}`);
+  const names = files.map((file, i) => `${String(i + 1).padStart(2, "0")}-${file.files ? file.name.replace(/\.zip$/, "") : file.name}`);
+  const order = consist.vehicles.map((_, i) => names[list.findIndex((kind) => kind.places.includes(i + 1))]!);
+  const extra = (await exporter.train?.(order)) ?? [];
   const warnings = files.flatMap((file, i) => file.warnings.map((w) => `${list[i]!.spec.name}: ${w}`));
   const readme = [
     consist.name, "", `${consist.vehicles.length} vehicles, ${list.length} different. Make each file as many times as listed.`, "",
+    ...(extra.length ? ["To see the whole train in Blender, unpack everything and run import_whole_train.py from Blender's Text Editor.", ""] : []),
     ...list.map(({ spec, places }, i) => `${places.length} x ${names[i]}\n    ${spec.name} (${CATALOG[spec.archetype].label}), position ${places.join(", ")} from the front`),
     ...(warnings.length ? ["", "Warnings", ...warnings.map((w) => `- ${w}`)] : []), "",
   ].join("\r\n");
-  const data = zip([{ name: "README.txt", data: readme }, ...files.map((file, i) => ({ name: names[i]!, data: file.data }))]);
+  const data = zip([{ name: "README.txt", data: readme }, ...extra,
+    ...files.flatMap((file, i) => (file.files ? file.files.map((f) => ({ ...f, name: `${names[i]}/${f.name}` })) : [{ name: names[i]!, data: file.data }]))]);
   return { name: `${safeFileName(consist.name)}-${exporter.target}.zip`, type: TYPES["zip"]!, data, warnings };
 }

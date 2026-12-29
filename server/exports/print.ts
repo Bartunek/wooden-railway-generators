@@ -5,7 +5,7 @@ import type { PartInfo } from "../../model/index.ts";
 import { rebuild } from "../../model/solidcraft.ts";
 import { safeFileName } from "../../shared/spec.ts";
 import { zip } from "../zip.ts";
-import { extent, layOut, openEdges, readStl, write3mf, type Mesh } from "./mesh.ts";
+import { extent, footprint, layOut, openEdges, readStl, write3mf, type Mesh } from "./mesh.ts";
 import { printNotes } from "./notes.ts";
 import { cancel, made, measured, mm, withFolder, type Exporter, type ExportOption, type Job } from "./types.ts";
 
@@ -42,10 +42,23 @@ async function meshes({ design, options, signal }: Job): Promise<PrintMesh[]> {
   });
 }
 
+/** Tall parts on a small foot come off the bed. More than four times as high as the foot is wide is too much. */
+function brims(list: PrintMesh[]): Map<string, string> {
+  return new Map(list.flatMap(({ part, mesh }) => {
+    const height = extent(mesh).max[2];
+    const foot = footprint(mesh);
+    return height > 15 && height > 4 * Math.sqrt(foot)
+      ? [[part.body, `Use a brim of 5 mm or more, and print slowly: ${mm(height, 0)} mm high on only ${mm(foot, 0)} mm2 of bed.`] as const] : [];
+  }));
+}
+
 function meshWarnings(list: PrintMesh[], job: Job): string[] {
+  const tall = brims(list);
   return list.flatMap(({ part, mesh }) => {
     const volume = measured(job.design, part.body).volume;
+    const brim = tall.get(part.body);
     return [
+      ...(brim ? [`${part.label}: ${brim}`] : []),
       ...(openEdges(mesh) ? [`The mesh of ${part.label} is not closed. Let your slicer repair it, or choose another mesh quality.`] : []),
       ...(volume < 5 ? [`${part.label} is tiny (${mm(volume, 1)} mm3) and may not print well.`] : []),
     ];
@@ -78,7 +91,7 @@ export const print3mf: Exporter = {
       warnings.push(`${list[index]!.part.label} (${mm(box.max[0] - box.min[0], 1)} x ${mm(box.max[1] - box.min[1], 1)} mm) does not fit on the bed. It lies behind the bed.`);
       places[index]!.push([1, 0, 0, 0, 1, 0, 0, 0, 1, (k * 1.2 + 0.5) * Math.max(bed.x, box.max[0] - box.min[0]), bed.y * 1.2 - box.min[1], 0]);
     });
-    const notes = printNotes(job.design, [...layout, ...warnings]);
+    const notes = printNotes(job.design, [...layout, ...warnings], brims(list));
     const objects = list.map(({ part, mesh }, i) => ({ name: part.label, color: job.design.spec.colors[part.slot]!, material: part.material, mesh, places: places[i]! }));
     return { data: write3mf(job.design.spec.name, objects, notes), warnings };
   },
@@ -97,6 +110,6 @@ export const printStl: Exporter = {
       seen.set(file.name, n);
       if (n > 1) file.name = file.name.replace(/-x(\d+)\.stl$/, `-${n}-x$1.stl`);
     }
-    return { data: zip([...files, { name: "print-notes.txt", data: printNotes(job.design, files.map((f, i) => `${f.name}: ${list[i]!.part.label}`)) }]), warnings };
+    return { data: zip([...files, { name: "print-notes.txt", data: printNotes(job.design, files.map((f, i) => `${f.name}: ${list[i]!.part.label}`), brims(list)) }]), warnings };
   },
 };

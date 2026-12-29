@@ -1,5 +1,6 @@
 /** Triangle meshes for printing: reading STL, checking, placing on the bed, writing 3MF. */
 import { zip } from "../zip.ts";
+import { xml } from "./types.ts";
 
 export interface Mesh {
   /** Flat x, y, z in mm. */
@@ -56,6 +57,17 @@ export function extent({ points }: Mesh): { min: [number, number, number]; max: 
   return { min, max };
 }
 
+/** Area that lies on the bed, for a mesh that rests on Z = 0. */
+export function footprint({ points, triangles }: Mesh): number {
+  let area = 0;
+  for (let t = 0; t < triangles.length; t += 3) {
+    const [a, b, c] = [3 * triangles[t]!, 3 * triangles[t + 1]!, 3 * triangles[t + 2]!];
+    if (Math.max(points[a + 2]!, points[b + 2]!, points[c + 2]!) > 0.01) continue;
+    area += Math.abs((points[b]! - points[a]!) * (points[c + 1]! - points[a + 1]!) - (points[b + 1]! - points[a + 1]!) * (points[c]! - points[a]!)) / 2;
+  }
+  return area;
+}
+
 export interface Placed {
   /** Index in the list of sizes. */
   item: number;
@@ -105,8 +117,6 @@ export interface PrintObject {
   /** One 3 x 4 matrix (rows of the 3MF attribute) per copy. */
   places: number[][];
 }
-
-const xml = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "");
 
 /** A 3MF core file in mm with one named and coloured object per part. The notes travel inside the file too. */
 export function write3mf(title: string, objects: PrintObject[], notes: string): Buffer {

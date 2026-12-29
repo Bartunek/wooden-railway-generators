@@ -12,10 +12,21 @@ const content: ExportOption = {
 export const step: Exporter = {
   target: "step", label: "STEP", category: "cad", extension: "step", options: [content],
   description: "Exact solids in mm for CAM and CAD programs. Every body keeps its name and place.",
-  run: ({ design, options, signal }) => withFolder(async (folder) => {
+  run: ({ design, options, signal, name }) => withFolder(async (folder) => {
     const path = join(folder, "model.step");
-    const bodies = options["content"] === "made" ? { bodies: made(design).flatMap((p) => p.bodies) } : {};
-    await rebuild(design.sc, {}, { after: [{ command: "file.export", params: { path, format: "step", ...bodies } }], ...cancel(signal) });
+    const all = design.plan.parts.flatMap((p) => p.bodies);
+    const kept = options["content"] === "made" ? made(design).flatMap((p) => p.bodies) : all;
+    const left = all.filter((b) => !kept.includes(b));
+    // One component for each body: every program shows their names, while many ignore the names of bodies.
+    await rebuild(design.sc, {}, {
+      after: [
+        { command: "component.from_bodies", params: { bodies: all } },
+        { command: "component.rename", params: { component: "root", name } },
+        ...(left.length ? [{ command: "browser.visibility", params: { visible: false, items: left } }] : []),
+        { command: "file.export", params: { path, format: "step", visible_only: left.length > 0, instance_suffix: false } },
+      ],
+      ...cancel(signal),
+    });
     return { data: await readFile(path), warnings: [] };
   }),
 };
