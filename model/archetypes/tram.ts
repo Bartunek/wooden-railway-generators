@@ -2,7 +2,7 @@
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Builder, Expr, Span } from "../builder.ts";
 import { drop, raisedRoof, roof, roofParams, roundRect } from "../kit/bodywork.ts";
-import { CABIN_WALL, cabinParams, cabinRibs, cabinWalls, coreDowels, frontAt, hollowCabin, lamps, sideWindows, windscreens, type CabinShape } from "../kit/cabin.ts";
+import { CABIN_WALL, LEAN_START, cabinParams, cabinRibs, cabinWalls, coreDowels, frontAt, hollowCabin, lamps, sideWindows, windscreens, type CabinShape } from "../kit/cabin.ts";
 import { declareChassis } from "../kit/chassis.ts";
 
 const [LOWER, UPPER, ROOF, WINDOWS, PICKUP] = ["Lower body", "Upper body", "Roof", "Windows", "Current pickup"];
@@ -13,7 +13,7 @@ export function tram(b: Builder, spec: TrainSpec): void {
   cabinParams(b, true);
   b.derive("bodyEnd", "bodyLength / 2 - 1 mm", "End of the body at the deck, from the middle");
   b.derive("bodySide", "bodyWidth / 2 - 1 mm", "Outside of the walls, under the roof's overhang");
-  b.derive("beltLine", "windowSill - 1 mm", "Where the two colours meet and the ends start to lean back");
+  b.derive("beltLine", LEAN_START, "Where the two colours meet and the ends start to lean back");
   b.derive("bodyCorner", "max(0 mm, cornerRadius - 1 mm)", "Rounding of the body corners");
   const shape: CabinShape = { body: LOWER, x: ["-bodyEnd", "bodyEnd"], side: "bodySide", corner: "bodyCorner", raked: "both", belt: "beltLine", squareRear: false };
 

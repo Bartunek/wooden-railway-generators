@@ -10,6 +10,9 @@ import { CHASSIS } from "./names.ts";
 /** Thickness of the walls around the core. */
 export const CABIN_WALL = "cabinWall";
 
+/** Raked ends lean back from just under the windows, but high enough above the deck for the inner walls to turn as well. */
+export const LEAN_START = `max(windowSill - 1 mm, deckHeight + (${CABIN_WALL} + printClearance) * rakeKink + 0.4 mm)`;
+
 export interface CabinShape {
   body: string;
   /** Ends at deck level. */

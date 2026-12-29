@@ -10,8 +10,9 @@ export default defineConfig(({ mode }) => ({
     include: mode === "model" ? [sweep] : ["tests/unit/**/*.test.ts", "tests/model/**/*.test.ts"],
     exclude: mode === "model" ? [] : [sweep],
     environment: "node",
-    testTimeout: 180_000,
-    maxConcurrency: 8,
+    testTimeout: mode === "model" ? 400_000 : 180_000,
+    // In the sweep a file runs no more tests at once than it has SolidCraft processes, so that waiting does not count as working.
+    maxConcurrency: mode === "model" ? Number(process.env["SWEEP_JOBS"] ?? 3) : 8,
     ...(mode === "model" ? { maxWorkers: Number(process.env["SWEEP_FILES"] ?? 4) } : {}),
   },
 }));
