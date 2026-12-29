@@ -691,11 +691,13 @@ const list: Archetype[] = [
       const straight = p.tankLength / 2 - p.endBulge;
       /** From the middle of the tank to the inner side of a saddle. */
       const saddle = straight - p.saddleWidth - 1 - p.printClearance;
+      /** The dome is the highest point, above the bands as well. */
+      const rise = Number(o.bands) > 0 ? Math.max(1.5, bandRise(p) + 0.1) : 1.5;
       const pairs = Math.floor(Number(o.bands) / 2);
       const widest = p.bodyWidth - (o.ladder ? 5 + 4 * p.printClearance : 3 + 2 * p.printClearance);
       const from = Math.max(p.domeDiameter / 2 + p.printClearance, o.ladder ? 4 : 0);
       return [
-        problem(p.deckHeight - p.tankSink + p.tankDiameter > p.height - 1.5, "height", "The dome must rise at least 1.5 mm above the tank."),
+        problem(p.deckHeight - p.tankSink + p.tankDiameter > p.height - rise + 1e-9, "height", `The dome must rise at least ${Number(rise.toFixed(2))} mm above the tank.`),
         problem(p.tankDiameter > widest, "tankDiameter", `The tank ${o.ladder ? "with its ladders" : "on its saddles"} is wider than the body. It can be at most ${Number(widest.toFixed(1))} mm here.`),
         problem(p.tankSink > p.tankDiameter / 4, "tankSink", `The tank can be set in at most ${p.tankDiameter / 4} mm, a quarter of its diameter.`),
         problem(saddle < (o.ladder ? 4.5 : 3.5) + p.printClearance, "saddleWidth", "The saddles do not fit under the straight part of the tank."),
