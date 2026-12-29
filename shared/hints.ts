@@ -5,7 +5,7 @@
  */
 import { CATALOG, couplerRounding, MAGNET_COVER, MIN_WALL, type ArchetypeId, type ParamDef } from "./catalog.ts";
 import { COMPAT, DOCUMENTED_TRACKS, FACTS, MAGNET_STOCK, STRAIGHTS, type CompatKey, type Confidence, type Quantity, type SourceId } from "./compat.ts";
-import { curveClearance, curveSweep, fluxIndex, grooveClearance, halfJoint, maxWheelbase, slopeRoom, type CurveFit, type HalfJoint } from "./geometry.ts";
+import { curveClearance, curveSweep, fluxIndex, grooveClearance, halfJoint, maxWheelbase, slopeRoom, type Corner, type CurveFit, type HalfJoint } from "./geometry.ts";
 import { createSpec, lowestPoints, undersideProfile, validateSpec, type ConsistSpec, type TrainSpec } from "./spec.ts";
 
 export type Severity = "match" | "near" | "ok" | "warn" | "bad";
@@ -143,11 +143,40 @@ export function measure(spec: TrainSpec): Measures {
   };
 }
 
+/**
+ * The corners that come closest to the next vehicle in a curve: those of the deck, and whatever stands less rounded above
+ * it. A test measures real models of every type against them.
+ */
+export function outlineCorners(spec: TrainSpec): Corner[] {
+  const { params: p, options: o } = spec;
+  const [half, side, round] = [p.bodyLength / 2, p.bodyWidth / 2, p.cornerRadius];
+  const corner = (x: number, y: number, r: number): Corner => ({ x: x - r, y: y - r, r });
+  const corners = [corner(half, side, round)];
+  switch (spec.archetype) {
+    case "steam": corners.push(corner(half, side, Math.min(round, 0.35 * p["cabLength"]!))); break;
+    case "shunter": corners.push(corner(half, side, Math.min(Math.max(0, round - 1), 0.4 * p["cabLength"]!))); break;
+    case "streamliner": corners.push(p["tailLength"]! < 2 ? corner(half - 1, side - 0.5, 0) : corner(half - 1, side - 1, 1)); break;
+    case "diesel": {
+      // Without a nose the cab and its lamps come to the end.
+      const nose = p["noseLength"]! >= 1.5 ? p["noseLength"]! : 0;
+      corners.push(corner(half - 1 - nose, side - 1, Math.min(Math.max(0, round - 1), 1)), ...(nose === 0 ? [corner(half, 0.7 * side, 0)] : []));
+      break;
+    }
+    case "log": corners.push(corner(p["logLength"]! / 2, (Number(o["bottomLogs"]) * p["logDiameter"]!) / 2, 0)); break;
+    case "tanker": corners.push(corner(p["tankLength"]! / 2 - p["endBulge"]!, Math.min(side, p["tankDiameter"]! / 2 + 2), 0)); break;
+    case "flat":
+      if (o["load"] !== "none") corners.push(corner(p["loadLength"]! / 2, side - (Number(o["stakesPerSide"]) > 0 ? p["stakeDiameter"]! + 1.5 + p.printClearance : 2.5), 0));
+      break;
+    default: break;
+  }
+  return corners;
+}
+
 /** One side of a coupling in a curve, with the coupler as the model builds it. */
 function joint(spec: TrainSpec, radius: number, out = protrusion(spec)): HalfJoint {
   const p = spec.params;
   return halfJoint({
-    radius, wheelbase: p.wheelbase, bodyLength: p.bodyLength, protrusion: out, width: p.bodyWidth, cornerRadius: p.cornerRadius,
+    radius, wheelbase: p.wheelbase, bodyLength: p.bodyLength, protrusion: out, corners: outlineCorners(spec),
     endHalfWidth: measure(spec).couplerHousingDiameter / 2, endRounding: couplerRounding(p.couplerWall), magnetDepth: magnetDepth(spec),
   });
 }

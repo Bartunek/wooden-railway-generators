@@ -103,13 +103,19 @@ export function curveSweep(v: { radius: number; wheelbase: number; bodyLength: n
   };
 }
 
+/** A round corner seen from above: the middle of its circle, along and beside the middle of the vehicle, and the radius. */
+export interface Corner {
+  x: number;
+  y: number;
+  r: number;
+}
 export interface JointInput {
   radius: number;
   wheelbase: number;
   bodyLength: number;
   protrusion: number;
-  width: number;
-  cornerRadius: number;
+  /** Round corners of everything but the couplers. */
+  corners: Corner[];
   /** Half the width of the flat coupler end, and the rounding of its rim. */
   endHalfWidth: number;
   endRounding: number;
@@ -136,8 +142,7 @@ export function halfJoint(v: JointInput): HalfJoint {
   const [x, across] = [half - v.endRounding, y - (v.endHalfWidth - v.endRounding)];
   const angle = Math.atan2(x, across) + Math.asin(v.endRounding / Math.hypot(x, across));
   const behind = (px: number, py: number): number => py * Math.sin(angle) - px * Math.cos(angle);
-  const c = v.cornerRadius;
-  return { angle, bodyGap: behind(v.bodyLength / 2 - c, y - (v.width / 2 - c)) - c, magnetGap: behind(half - v.magnetDepth, y) };
+  return { angle, bodyGap: Math.min(...v.corners.map((c) => behind(c.x, y - c.y) - c.r)), magnetGap: behind(half - v.magnetDepth, y) };
 }
 
 export interface SlopeRoom {

@@ -49,7 +49,7 @@ describe("overhang", () => {
 
 describe("a coupling in a curve", () => {
   // With the rim as the audited model had it.
-  const loco = { radius: 110, wheelbase: 34, bodyLength: 71, protrusion: 10, width: 36, cornerRadius: 3, endHalfWidth: 6.4, endRounding: 0.54, magnetDepth: 0 };
+  const loco = { radius: 110, wheelbase: 34, bodyLength: 71, protrusion: 10, corners: [{ x: 32.5, y: 15, r: 3 }], endHalfWidth: 6.4, endRounding: 0.54, magnetDepth: 0 };
   it("agrees with the independent audit of two default locomotives", () => {
     const small = halfJoint(loco);
     expect((2 * small.angle * 180) / Math.PI).toBeCloseTo(47.8, 1);
@@ -68,7 +68,7 @@ describe("a coupling in a curve", () => {
     expect(halfJoint(straight).bodyGap).toBeCloseTo(10, 4);
     expect(halfJoint({ ...straight, magnetDepth: 1.2 }).magnetGap).toBeCloseTo(1.2, 4);
   });
-  it("gives more room with rounder body corners", () => expect(halfJoint({ ...loco, cornerRadius: 8 }).bodyGap).toBeGreaterThan(halfJoint(loco).bodyGap));
+  it("gives more room with rounder body corners", () => expect(halfJoint({ ...loco, corners: [{ x: 27.5, y: 10, r: 8 }] }).bodyGap).toBeGreaterThan(halfJoint(loco).bodyGap));
 });
 
 describe("ramps", () => {
