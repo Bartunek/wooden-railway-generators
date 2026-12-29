@@ -134,6 +134,101 @@ export function checkStl(data: Buffer): MeshReport {
   return { triangles, badEdges, volume, minZ, bedArea };
 }
 
+/** Area above the bed that faces down flatter than 45 degrees, for a part in its printing position. */
+export function steepOverhang(data: Buffer): number {
+  let area = 0;
+  for (let t = 0; t < data.readUInt32LE(80); t++) {
+    const [a, b, c] = [0, 1, 2].map((i) => [0, 4, 8].map((o) => data.readFloatLE(84 + t * 50 + 12 + i * 12 + o)));
+    const [u, v] = [b!, c!].map((q) => q.map((e, k) => e - a![k]!));
+    const n = [u![1]! * v![2]! - u![2]! * v![1]!, u![2]! * v![0]! - u![0]! * v![2]!, u![0]! * v![1]! - u![1]! * v![0]!];
+    const double = Math.hypot(...n);
+    if (n[2]! < -0.715 * double && Math.min(a![2]!, b![2]!, c![2]!) > 0.3) area += double / 2;
+  }
+  return area;
+}
+
+type Point = [number, number, number];
+
+/** Least wall across the layers of a print: the app's own MIN_WALL, less the error of a mesh. A nozzle of 0.4 mm needs that. */
+const LEAST_WALL = 1.17;
+/** Least thickness along the print's height, where a layer is 0.2 mm. */
+const LEAST_FLOOR = 0.77;
+
+/**
+ * The thinnest place between two nearly parallel surfaces of a part that lies on the bed, found with rays from points
+ * spread over the mesh straight into the material. Null when nothing is too thin. Edges that taper off do not count, nor do
+ * places smaller than `patch` mm2 together.
+ */
+export function tooThin(data: Buffer, patch = 3): { thickness: number; area: number; at: Point } | null {
+  const limit = LEAST_WALL;
+  const count = data.readUInt32LE(80);
+  const corners = Array.from({ length: count }, (_, t) => [0, 1, 2].map((i) => [0, 4, 8].map((o) => data.readFloatLE(84 + t * 50 + 12 + i * 12 + o)) as Point) as [Point, Point, Point]);
+  const minus = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const cross = (a: Point, b: Point): Point => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a: Point, b: Point): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const faces = corners.map(([a, b, c]) => {
+    const [u, v] = [minus(b, a), minus(c, a)];
+    const n = cross(u, v);
+    const double = Math.hypot(...n);
+    const box = [0, 1, 2].flatMap((k) => [Math.min(a[k]!, b[k]!, c[k]!), Math.max(a[k]!, b[k]!, c[k]!)]);
+    return { a, u, v, area: double / 2, n: n.map((e) => e / (double || 1)) as Point, box };
+  });
+  // Faces by the 2 mm cubes they pass, so that a short ray meets only its neighbours.
+  const cube = (v: number) => Math.floor(v / 2);
+  const cubes = new Map<number, typeof faces>();
+  const eachCube = (box: number[], visit: (key: number) => void) => {
+    for (let x = cube(box[0]!); x <= cube(box[1]!); x++)
+      for (let y = cube(box[2]!); y <= cube(box[3]!); y++) for (let z = cube(box[4]!); z <= cube(box[5]!); z++) visit(((x + 512) * 1024 + y + 512) * 1024 + z + 512);
+  };
+  for (const f of faces)
+    eachCube(f.box, (key) => {
+      const list = cubes.get(key);
+      if (list) list.push(f);
+      else cubes.set(key, [f]);
+    });
+  /** Distance along `d` from `p` to the first face, if that lies nearly parallel to where the ray started. */
+  const through = (p: Point, d: Point): number => {
+    let [nearest, facing] = [limit, 0];
+    const far: Point = [p[0] + d[0] * limit, p[1] + d[1] * limit, p[2] + d[2] * limit];
+    const near = new Set<(typeof faces)[number]>();
+    eachCube([0, 1, 2].flatMap((k) => [Math.min(p[k]!, far[k]!), Math.max(p[k]!, far[k]!)]), (key) => cubes.get(key)?.forEach((f) => near.add(f)));
+    for (const f of near) {
+      const h = cross(d, f.v);
+      const det = dot(f.u, h);
+      if (Math.abs(det) < 1e-12) continue;
+      const s = minus(p, f.a);
+      const x = dot(s, h) / det;
+      const q = cross(s, f.u);
+      const y = dot(d, q) / det;
+      const t = dot(f.v, q) / det;
+      if (x < 0 || y < 0 || x + y > 1 || t < 1e-3 || t >= nearest) continue;
+      [nearest, facing] = [t, dot(f.n, d)];
+    }
+    return facing > 0.97 ? nearest : Infinity;
+  };
+  let [area, thickness, at] = [0, Infinity, [0, 0, 0] as Point];
+  /** One ray for each `share` mm2, whether that is part of a triangle or many small ones. */
+  const share = 0.7;
+  let due = share / 2;
+  for (const f of faces) {
+    due -= f.area;
+    if (due > 0) continue;
+    const rays = Math.ceil(-due / share + 1e-9);
+    due += rays * share;
+    for (let i = 0; i < rays; i++) {
+      // Points spread evenly over the triangle (the R2 sequence, folded into it)
+      let [r, s] = [(0.5 + 0.7548776662 * i) % 1, (0.35 + 0.5698402909 * i) % 1];
+      if (r + s > 1) [r, s] = [1 - r, 1 - s];
+      const p = [0, 1, 2].map((k) => f.a[k]! + r * f.u[k]! + s * f.v[k]! - 1e-4 * f.n[k]!) as Point;
+      const t = through(p, f.n.map((e) => -e) as Point);
+      if (t >= (Math.abs(f.n[2]) > 0.8 ? LEAST_FLOOR : LEAST_WALL)) continue;
+      area += share;
+      if (t < thickness) [thickness, at] = [t, p];
+    }
+  }
+  return area >= patch ? { thickness, area, at } : null;
+}
+
 // ---------------------------------------------------------------- the checks
 
 const near = (a: number, b: number, tolerance = 0.02): boolean => Math.abs(a - b) <= tolerance;
@@ -157,8 +252,8 @@ async function patiently<T>(work: () => Promise<T>): Promise<T> {
     }
 }
 
-/** Builds a spec and returns everything that is wrong with the result. */
-export async function check(spec: TrainSpec, save?: string): Promise<Checked> {
+/** Builds a spec and returns everything that is wrong with the result. `walls` also looks for places too thin to print, for shapes whose sizes are sensible. */
+export async function check(spec: TrainSpec, o: { save?: string; walls?: boolean } = {}): Promise<Checked> {
   const plan = buildCommands(spec);
   const folder = await mkdtemp(join(tmpdir(), "train-test-"));
   try {
@@ -167,7 +262,7 @@ export async function check(spec: TrainSpec, save?: string): Promise<Checked> {
     const exclude = plan.intendedOverlaps.map((o) => [o.a, o.b, o.reason]);
     const moving = [...WHEELS, ...AXLES].map((body) => [CHASSIS, body]);
     const { results, ms, nudged } = await patiently(() => build(plan, {
-      ...(save ? { save } : {}),
+      ...(o.save ? { save: o.save } : {}),
       after: [
         MEASURE,
         { command: "inspect.interference", params: { exclude_pairs: exclude } },
@@ -205,6 +300,8 @@ export async function check(spec: TrainSpec, save?: string): Promise<Checked> {
       expect(solid !== undefined && near(mesh.volume / solid.volume, 1, 0.02), `${part.body}: the STL holds ${show(mesh.volume)} mm3, the solid ${show(solid?.volume ?? 0)}`);
       // Where a smooth skin was cut, its edge follows the cut to within a few thousandths of a millimetre.
       expect(near(mesh.minZ, 0, 0.005), `${part.body}: reaches ${mesh.minZ} mm below the bed`);
+      const thin = o.walls && part.role !== "cargo" ? tooThin(await readFile(stl(i))) : null;
+      if (thin) problems.push(`${part.body}: ${show(thin.thickness)} mm thin over ${thin.area.toFixed(0)} mm2, at ${thin.at.map((v) => v.toFixed(1)).join(", ")} on the bed`);
       expect(mesh.bedArea > 3, `${part.body}: only ${show(mesh.bedArea)} mm2 lies on the bed`);
     }
     return { plan, bodies, problems, ms };
@@ -239,8 +336,8 @@ function checkBodies(spec: TrainSpec, plan: BuildPlan, bodies: BodyMeasure[], ex
     expect(near(middle(wheel, 0), (name.includes("front") ? 1 : -1) * p.wheelbase / 2), `${name} is at X ${show(middle(wheel, 0))}`);
   }
   if (spec.options.coupler === "none") return;
-  // A thin lip covers the magnet of the pressed coupler.
-  const lip = spec.options.coupler === "magnet-press" ? 0.6 : 0;
+  // A magnet without a screw sits behind a closed front.
+  const lip = spec.options.coupler === "magnet-press" ? 1.2 : 0;
   for (const [name, sign] of [[MAGNETS[0], 1], [MAGNETS[1], -1]] as const) {
     const magnet = body(name);
     expect(magnet !== undefined && near(middle(magnet, 2), p.couplerHeight), `${name} is not ${p.couplerHeight} high`);

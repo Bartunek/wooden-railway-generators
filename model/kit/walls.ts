@@ -4,7 +4,7 @@ import { roundedBox } from "./bodywork.ts";
 
 /** Thickness of a rim, and of the lip under it that fits inside the walls. */
 export const RIM = "2 mm";
-const LIP = "1 mm";
+const LIP = "1.2 mm";
 
 /**
  * A frame that lies on the walls and lines itself up with a lip inside them. `opening` is the space between the walls;

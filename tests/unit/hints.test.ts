@@ -172,7 +172,7 @@ describe("couplers and safety", () => {
     expect(hint?.detail).toMatch(/measure/i);
     expect(hint?.title).toMatch(/best estimate/);
   });
-  it("warns when a magnet is only pressed or glued in", () => {
+  it("warns that a magnet plug needs its pin", () => {
     expect(severity("magnet-safety")).toBe("ok");
     expect(severity("magnet-safety", {}, { coupler: "magnet-press" })).toBe("warn");
     expect(get(make(), "magnet-safety")?.detail).toMatch(/15 times/);

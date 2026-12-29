@@ -10,7 +10,7 @@ export function hardwareParams(b: Builder): void {
   b.derive("screwPilot", `${COMPAT.screwPilot.nominal} mm`, "Pilot hole the screw cuts its own thread into");
   b.derive("screwHole", `${COMPAT.screwClearance.nominal} mm`, "Hole the screw passes through freely");
   b.derive("dowelDiameter", "3 mm", "Loose dowel between glued parts: printed, or cut from 3 mm rod");
-  b.derive("dowelDepth", "2.7 mm", "Depth of a dowel socket in each part");
+  b.derive("dowelDepth", "2.4 mm", "Depth of a dowel socket in each part");
   b.derive("dowelLength", "2 * dowelDepth - 0.4 mm", "Length of a dowel");
   b.derive("dowelSocket", "dowelDiameter + 2 * printClearance", "Diameter of a dowel socket");
 }

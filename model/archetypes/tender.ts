@@ -45,7 +45,7 @@ export function tender(b: Builder, spec: TrainSpec): void {
     b.derive("loadSide", `${hole.side} - printClearance`, "Half the width of the load");
     b.derive("loadRear", `${hole.x[0]} + printClearance`, "Rear end of the load");
     b.derive("loadFront", `${hole.x[1]} - printClearance`, "Front end of the load");
-    b.derive("loadCorner", "max(0.6 mm, bunkerCorner - 1 mm - 2 * printClearance)", "Rounding of the load's upright corners");
+    b.derive("loadCorner", "max(0.6 mm, bunkerCorner - 1.2 mm - 2 * printClearance)", "Rounding of the load's upright corners");
     b.derive("loadEdge", "rimTop - 0.6 mm", "Where the load meets the rim");
     const run = "(loadTop - loadEdge) * cos(loadAngle) / sin(loadAngle)";
     roundedBox(b, LOAD, ["loadRear", "loadFront"], ["-loadSide", "loadSide"], ["floorTop", "loadTop + 2 mm"], "Z", "loadCorner");
@@ -54,7 +54,7 @@ export function tender(b: Builder, spec: TrainSpec): void {
     b.part(LOAD, { slot: "load", role: "cargo", print: { at: ["(loadRear + loadFront) / 2", 0, "floorTop"], down: "-Z", note: "Stands on its flat underside, no supports." } });
   }
   b.part(BODY, { slot: "body", role: "body", print: { at: [0, "chassisWidth / 4 + 1 mm", "deckHeight"], down: "-Z", note: "Stands on its floor, no supports." } });
-  b.part(RIM_PART, { slot: "trim", role: "body", print: { at: [0, "(bodyWidth / 2 + bunkerSide - 1 mm - printClearance) / 2", "rimTop"], down: "Z", note: "Print upside down, lip up." } });
+  b.part(RIM_PART, { slot: "trim", role: "body", print: { at: [0, "(bodyWidth / 2 + bunkerSide - 1.2 mm - printClearance) / 2", "rimTop"], down: "Z", note: "Print upside down, lip up." } });
   b.part(LID, { slot: "trim", role: "detail", print: { at: ["lidX", 0, "rimTop - 0.8 mm"], down: "-Z", note: "Stands on its flat underside, no supports." } });
   declareChassis(b, spec);
 }

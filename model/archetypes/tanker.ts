@@ -1,5 +1,5 @@
 /** Tank wagon: a round tank on saddles, with a filler dome, bands and ladders. */
-import { BAND_WIDTH } from "../../shared/catalog.ts";
+import { BAND_WIDTH, MIN_WALL } from "../../shared/catalog.ts";
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Builder, Expr3 } from "../builder.ts";
 import { drop, seat } from "../kit/bodywork.ts";
@@ -39,6 +39,7 @@ export function tanker(b: Builder, spec: TrainSpec): void {
 
   // Dome and bands. A middle band is interrupted by the dome, so it has two halves.
   b.derive("domeFoot", `tankTop - ${drop(r, "domeDiameter / 2")} - 0.8 mm`, "Underside of the dome, let into the tank");
+  b.derive("bandThickness", `${MIN_WALL} mm`, "Thickness of a band");
   b.derive("bandWidth", `${BAND_WIDTH} mm`, "Width of a band");
   const middleBand = bands % 2 === 1;
   const names: string[] = [];
@@ -69,12 +70,12 @@ export function tanker(b: Builder, spec: TrainSpec): void {
   if (middleBand)
     b.part(HALVES[0], {
       label: "Half band", slot: "bands", role: "detail", copies: [HALVES[1]],
-      print: { at: ["bandWidth / 2", "tankRadius + printClearance + 0.35 mm", "tankAxis"], down: "X", note: "Lies flat, no supports." },
+      print: { at: ["bandWidth / 2", "tankRadius + printClearance + bandThickness / 2", "tankAxis"], down: "X", note: "Lies flat, no supports." },
     });
   if (names[0])
     b.part(names[0], {
       label: "Band", slot: "bands", role: "detail", copies: names.slice(1),
-      print: { at: ["bandFrom + bandGap", 0, "tankTop + printClearance + 0.35 mm"], down: "-X", note: "Lies flat. Slide the bands onto the tank before gluing it down." },
+      print: { at: ["bandFrom + bandGap", 0, "tankTop + printClearance + bandThickness / 2"], down: "-X", note: "Lies flat. Slide the bands onto the tank before gluing it down." },
     });
   if (ladders[0] && ladders[1])
     b.part(ladders[0], { label: "Ladder", slot: "ladder", role: "detail", copies: [ladders[1]], print: { at: ["ladderWidth / 2 - 0.7 mm", "ladderOut", "(deckHeight + ladderTop) / 2"], down: "Y", note: "Lies on its outer face, no supports." } });
@@ -84,7 +85,7 @@ export function tanker(b: Builder, spec: TrainSpec): void {
 /** A flat ring around the tank, open where the tank stands on the deck. */
 function band(b: Builder, body: string, x: string): void {
   const from = `${x} - bandWidth / 2`;
-  b.cylinder(`${body} ring`, { body }, { base: [from, 0, "tankAxis"], axis: "X", r: "tankRadius + printClearance + 0.7 mm", h: "bandWidth" });
+  b.cylinder(`${body} ring`, { body }, { base: [from, 0, "tankAxis"], axis: "X", r: "tankRadius + printClearance + bandThickness", h: "bandWidth" });
   b.cylinder(`${body} opening`, { cut: body }, { base: [`${from} - 1 mm`, 0, "tankAxis"], axis: "X", r: "tankRadius + printClearance", h: "bandWidth + 2 mm" });
   b.box(`${body} foot`, { cut: body }, [`${from} - 1 mm`, `${from} + bandWidth + 1 mm`], ["-bodyWidth", "bodyWidth"], ["tankAxis - tankRadius - 5 mm", "deckHeight"]);
 }
@@ -116,12 +117,12 @@ function saddle(b: Builder): [string, string] {
 function ladder(b: Builder): string[] {
   const [left, right] = ["Ladder left", "Ladder right"];
   b.derive("ladderWidth", "8 mm", "Width of a ladder");
-  b.derive("ladderOut", "tankRadius + 2 * printClearance + 2.2 mm", "Outside of a ladder, from the middle");
+  b.derive("ladderOut", "tankRadius + 2 * printClearance + 2.5 mm", "Outside of a ladder, from the middle");
   b.derive("ladderTop", "tankAxis + 0.6 * tankRadius", "Top of a ladder");
   b.count("rungCount", "max(1, floor((ladderTop - deckHeight - 1.6 mm) / 3.6 mm))", "Openings between the rungs, a whole number");
   b.derive("rungPitch", "(ladderTop - deckHeight - 1.4 mm) / rungCount", "Distance between rungs");
   b.box(left, { body: left }, ["-ladderWidth / 2", "ladderWidth / 2"], ["0.78 * tankRadius", "ladderOut"], ["deckHeight", "ladderTop"]);
-  b.cylinder("Ladder back", { cut: left }, { base: ["-ladderWidth", 0, "tankAxis"], axis: "X", r: "tankRadius + 2 * printClearance + 0.8 mm", h: "2 * ladderWidth" });
+  b.cylinder("Ladder back", { cut: left }, { base: ["-ladderWidth", 0, "tankAxis"], axis: "X", r: "tankRadius + 2 * printClearance + 1.3 mm", h: "2 * ladderWidth" });
   b.box("Rung opening", { cut: left }, ["-ladderWidth / 2 + 1.6 mm", "ladderWidth / 2 - 1.6 mm"], ["0 mm", "ladderOut + 1 mm"], ["deckHeight + 1.4 mm", "deckHeight + rungPitch"]);
   b.repeat("Rung openings", ["Rung opening"], [0, 0, 1], "rungCount", "rungPitch");
   b.mirror("Right ladder", [left], "XZ", [right]);

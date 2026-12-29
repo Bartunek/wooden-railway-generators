@@ -56,8 +56,8 @@ export function diesel(b: Builder, spec: TrainSpec): void {
 
   const stripe = Boolean(o["stripe"]);
   const stripeZ: Span = ["deckHeight + 0.5 * min(noseHeight, windowSill - deckHeight) - stripeHalf", "deckHeight + 0.5 * min(noseHeight, windowSill - deckHeight) + stripeHalf"];
-  b.derive("stripeHalf", "min(1.4 mm, 0.24 * min(noseHeight, windowSill - deckHeight))", "Half the height of the stripe");
-  const cabStripe = { side: "cabSide", x: ["cabRear + 1.2 mm", "cabFront - cabCorner - 1 mm"] as Span, z: stripeZ };
+  b.derive("stripeHalf", "max(0.15 * min(noseHeight, windowSill - deckHeight), min(1.4 mm, 0.5 * min(noseHeight, windowSill - deckHeight) - 0.8 mm - printClearance))", "Half the height of the stripe");
+  const cabStripe = { side: "cabSide", x: ["cabRear + 1.6 mm", "cabFront - cabCorner - 1.6 mm"] as Span, z: stripeZ };
   if (stripe) stripes(b, ["Cab stripe left", "Cab stripe right"], CAB, cabStripe);
 
   // The second cab is the same, turned round
@@ -96,7 +96,7 @@ function engine(b: Builder, spec: TrainSpec, double: boolean, stripeZ: Span): vo
   const rear = double ? "engineRear" : "engineRear - 0.8 mm";
   roof(b, ROOF, [rear, "cabRear"], { corner: "engineCorner", ends: double ? "none" : "rear", narrow: { side: "engineRoofSide", rise: "engineRise", underside: "engineEaves" }, round: "engineRoofRound" });
 
-  const stripe = { side: "engineSide", x: ["engineRear + engineCorner + 1.2 mm", "cabRear - 1.2 mm"] as Span, z: stripeZ };
+  const stripe = { side: "engineSide", x: ["engineRear + engineCorner + 1.6 mm", "cabRear - 1.6 mm"] as Span, z: stripeZ };
   if (o["stripe"] && b.v(stripe.x[1]) - b.v(stripe.x[0]) >= 3) {
     stripes(b, ["Stripe left", "Stripe right"], BODY, stripe);
     b.part("Stripe left", { label: "Engine stripe", slot: "trim", role: "detail", copies: ["Stripe right"], print: stripePrint(stripe) });
@@ -121,6 +121,7 @@ function engine(b: Builder, spec: TrainSpec, double: boolean, stripeZ: Span): vo
   if (fans > 0) {
     b.derive("fanPitch", `(engineLength - 1 mm) / ${fans}`, "Distance between the roof fans");
     b.derive("fanRadius", "min(5.5 mm, 0.6 * engineSide, 0.42 * fanPitch)", "Radius of a roof fan");
+    b.derive("fanBlade", "max(1.2 mm, 0.2 * fanRadius)", "Width of a fan's blades");
     b.derive("fanFoot", `height - ${drop("roofRadius", "fanRadius + printClearance")} - 0.6 mm`, "Underside of the fans, let into the roof");
     const names = Array.from({ length: fans }, (_, i) => `Roof fan ${i + 1}`);
     names.forEach((name, i) => {
@@ -129,11 +130,11 @@ function engine(b: Builder, spec: TrainSpec, double: boolean, stripeZ: Span): vo
       b.cylinder(name, { body: name }, { base: [x, 0, "fanFoot"], axis: "Z", r: "fanRadius", h: "height + fanHeight - fanFoot" });
       b.round(`${name} edge`, name, "min(0.5 mm, 0.4 * fanHeight)", [[`${x} + fanRadius`, 0, "height + fanHeight"]]);
       // A round opening with a hub and a cross of blades
-      b.cylinder(`${name} opening`, { cut: name }, { base: [x, 0, "height + 0.3 * fanHeight"], axis: "Z", r: "0.74 * fanRadius", h: "fanHeight" });
+      b.cylinder(`${name} opening`, { cut: name }, { base: [x, 0, "height + 0.3 * fanHeight"], axis: "Z", r: "min(0.74 * fanRadius, fanRadius - 1.25 mm)", h: "fanHeight" });
       const top = "height + 0.8 * fanHeight";
       b.cylinder(`${name} hub`, { join: name }, { base: [x, 0, "fanFoot + 0.3 mm"], axis: "Z", r: "0.24 * fanRadius", h: `${top} - fanFoot - 0.3 mm` });
-      b.box(`${name} blade along`, { join: name }, [`${x} - 0.85 * fanRadius`, `${x} + 0.85 * fanRadius`], ["-0.1 * fanRadius", "0.1 * fanRadius"], ["fanFoot + 0.4 mm", `${top} - 0.1 * fanHeight`]);
-      b.box(`${name} blade across`, { join: name }, [`${x} - 0.1 * fanRadius`, `${x} + 0.1 * fanRadius`], ["-0.85 * fanRadius", "0.85 * fanRadius"], ["fanFoot + 0.4 mm", `${top} - 0.1 * fanHeight`]);
+      b.box(`${name} blade along`, { join: name }, [`${x} - 0.85 * fanRadius`, `${x} + 0.85 * fanRadius`], ["-fanBlade / 2", "fanBlade / 2"], ["fanFoot + 0.4 mm", `${top} - 0.1 * fanHeight`]);
+      b.box(`${name} blade across`, { join: name }, [`${x} - fanBlade / 2`, `${x} + fanBlade / 2`], ["-0.85 * fanRadius", "0.85 * fanRadius"], ["fanFoot + 0.4 mm", `${top} - 0.1 * fanHeight`]);
     });
     b.part(names[0]!, { label: "Roof fan", slot: "trim", role: "detail", copies: names.slice(1), print: { at: ["cabRear - 0.5 mm - 0.5 * fanPitch", 0, "fanFoot"], down: "-Z", note: "Stands on its flat underside, no supports." } });
   }

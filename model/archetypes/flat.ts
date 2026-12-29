@@ -26,7 +26,7 @@ export function flat(b: Builder, spec: TrainSpec): void {
     b.repeat("Deck grooves", ["Deck groove"], [1, 0, 0], "deckGrooves", "deckGroovePitch");
   }
 
-  for (const [end, sign] of [["front", ""], ["rear", "-"]] as const) dowelJoint(b, `Deck ${end}`, CHASSIS, DECK, [`${sign}bodyLength / 4`, 0, "deckHeight"], "1.4 mm");
+  for (const [end, sign] of [["front", ""], ["rear", "-"]] as const) dowelJoint(b, `Deck ${end}`, CHASSIS, DECK, [`${sign}bodyLength / 4`, 0, "deckHeight"], "1 mm");
 
   if (stakes > 0) {
     b.derive("stakeSide", "bodyWidth / 2 - stakeDiameter / 2 - 1.2 mm - printClearance", "Distance of the stakes from the middle");

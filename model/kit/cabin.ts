@@ -175,20 +175,22 @@ export const stripePrint = (o: { side: string; x: Span; z: Span }): { at: Expr3;
   at: [`((${o.x[0]}) + (${o.x[1]})) / 2`, `(${o.side}) - 0.6 mm`, `((${o.z[0]}) + (${o.z[1]})) / 2`], down: "-Y", note: "Lies on its back, no supports. Glue it into the groove.",
 });
 
-/** A stripe between the deck and the windows. */
-export const STRIPE_Z: Span = ["(deckHeight + windowSill) / 2 - min(1.4 mm, 0.24 * (windowSill - deckHeight))", "(deckHeight + windowSill) / 2 + min(1.4 mm, 0.24 * (windowSill - deckHeight))"];
+/** Half the height of a stripe that leaves enough wall above and below it. */
+export const STRIPE_HALF = "max(0.15 * (windowSill - deckHeight), min(1.4 mm, 0.5 * (windowSill - deckHeight) - 0.8 mm - printClearance))";
+/** A stripe between the deck and the windows. Needs the parameter `stripeHalf`. */
+export const STRIPE_Z: Span = ["(deckHeight + windowSill) / 2 - stripeHalf", "(deckHeight + windowSill) / 2 + stripeHalf"];
 
 /** Two lamps on the upright lower part of each end. Left out where that is too low for them. */
 export function endLamps(b: Builder, c: CabinShape): string[] {
-  b.derive("lampRadius", `min(2 mm, 0.34 * ((${c.belt}) - deckHeight))`, "Radius of the headlamps");
+  b.derive("lampRadius", `min(2 mm, 0.5 * ((${c.belt}) - deckHeight) - 0.8 mm - printClearance)`, "Radius of the headlamps");
   b.derive("lampZ", `(deckHeight + ${c.belt}) / 2`, "Height of the headlamps");
   b.derive("lampY", `min(0.62 * (${c.side}), (${c.side}) - (${c.corner}) - lampRadius - 0.6 mm)`, "Distance of the headlamps from the middle");
   if (b.v("lampRadius") < 1.1 || b.v("lampY - lampRadius") < 1) return [];
   const front = ["Headlamp front left", "Headlamp front right"];
   const rear = ["Headlamp rear left", "Headlamp rear right"];
   for (const [i, name] of rear.entries())
-    b.cylinder(`${name} socket`, { cut: c.body }, { base: [`-1 * (${c.x[1]}) - 2 mm`, `${i === 0 ? "" : "-1 * "}lampY`, "lampZ"], axis: "X", r: "lampRadius + printClearance", h: "2.9 mm" });
-  lamps(b, front, c.body, { y: "lampY", z: "lampZ", r: "lampRadius", back: `(${c.x[1]}) - 0.9 mm`, tip: `(${c.x[1]}) + 0.8 mm` });
+    b.cylinder(`${name} socket`, { cut: c.body }, { base: [`-1 * (${c.x[1]}) - 2 mm`, `${i === 0 ? "" : "-1 * "}lampY`, "lampZ"], axis: "X", r: "lampRadius + printClearance", h: "2.8 mm" });
+  lamps(b, front, c.body, { y: "lampY", z: "lampZ", r: "lampRadius", back: `(${c.x[1]}) - 0.8 mm`, tip: `(${c.x[1]}) + 0.8 mm` });
   b.mirror("Rear headlamps", front, "YZ", rear);
   return [...front, ...rear];
 }

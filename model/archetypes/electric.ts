@@ -3,7 +3,7 @@ import { FOLDED_PANTOGRAPH_HEIGHT } from "../../shared/catalog.ts";
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Builder, Expr, Span } from "../builder.ts";
 import { drop, roof, roofParams, roundRect } from "../kit/bodywork.ts";
-import { LEAN_START, RAKED_CORNER, cabinParams, cabinRibs, cabinWalls, cabWindow, coreDowels, endLamps, frontAt, hollowCabin, sideWindows, STRIPE_Z, stripePrint, stripes, windscreens, type CabinShape } from "../kit/cabin.ts";
+import { LEAN_START, RAKED_CORNER, cabinParams, cabinRibs, cabinWalls, cabWindow, coreDowels, endLamps, frontAt, hollowCabin, sideWindows, STRIPE_HALF, STRIPE_Z, stripePrint, stripes, windscreens, type CabinShape } from "../kit/cabin.ts";
 import { declareChassis } from "../kit/chassis.ts";
 
 const [BODY, ROOF, WINDOWS] = ["Body", "Roof", "Windows"];
@@ -31,6 +31,7 @@ export function electric(b: Builder, spec: TrainSpec): void {
   coreDowels(b, "Body", WINDOWS, "0 mm", "bodyLength / 2");
 
   const lampNames = endLamps(b, shape);
+  b.derive("stripeHalf", STRIPE_HALF, "Half the height of the stripes");
   const stripe = { side: "bodySide", x: ["-bodyEnd + bodyCorner + 2 mm", "bodyEnd - bodyCorner - 2 mm"] as [string, string], z: STRIPE_Z };
   if (o["stripe"]) stripes(b, ["Stripe left", "Stripe right"], BODY, stripe);
   const pantographs = Number(o["pantographs"]);
@@ -39,7 +40,7 @@ export function electric(b: Builder, spec: TrainSpec): void {
   b.part(BODY, { slot: "body", role: "body", print: { at: ["0 mm", "bodySide - 1.2 mm", "deckHeight"], down: "-Z", note: "Stands on its walls. The window tops are short bridges, no supports." } });
   b.part(WINDOWS, { slot: "windows", role: "body", print: { at: [0, "chassisWidth / 4 + 1 mm", "deckHeight"], down: "-Z", note: "Stands on its flat underside. Push it into the body from below." } });
   b.part(ROOF, { slot: "roof", role: "body", print: { at: [0, 0, "eaves"], down: "-Z", note: "Lies on its flat underside, no supports." } });
-  if (lampNames[0]) b.part(lampNames[0], { label: "Headlamp", slot: "trim", role: "detail", copies: lampNames.slice(1), print: { at: ["bodyEnd - 0.9 mm", "lampY", "lampZ"], down: "-X", note: "Stands on its back, no supports." } });
+  if (lampNames[0]) b.part(lampNames[0], { label: "Headlamp", slot: "trim", role: "detail", copies: lampNames.slice(1), print: { at: ["bodyEnd - 0.8 mm", "lampY", "lampZ"], down: "-X", note: "Stands on its back, no supports." } });
   if (o["stripe"]) b.part("Stripe left", { label: "Stripe", slot: "trim", role: "detail", copies: ["Stripe right"], print: stripePrint(stripe) });
   declareChassis(b, spec);
 }

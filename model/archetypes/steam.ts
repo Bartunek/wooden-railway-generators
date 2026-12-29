@@ -1,5 +1,5 @@
 /** Steam locomotive: boiler, smokebox with chimney, domes, bands and an open cab. */
-import { BAND_WIDTH, boilerLayout } from "../../shared/catalog.ts";
+import { BAND_WIDTH, boilerLayout, MIN_WALL } from "../../shared/catalog.ts";
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Builder } from "../builder.ts";
 import { dome, drop, roof, roofParams, roofRibs, roundedBox, seat } from "../kit/bodywork.ts";
@@ -45,6 +45,7 @@ export function steam(b: Builder, spec: TrainSpec): void {
   const { order, domes, bands } = boilerLayout(Number(o["domes"]), Number(o["boilerBands"]));
   if (order.length > 0) {
     b.derive("bandWidth", `${BAND_WIDTH} mm`, "Width of a boiler band");
+    b.derive("bandThickness", `${MIN_WALL} mm`, "Thickness of a boiler band");
     b.derive("trimGap", `(smokeboxRear - cabFront - ${domes} * domeDiameter - ${bands} * bandWidth) / ${order.length + 1}`, "Space between the domes and bands");
   }
   const domeNames: string[] = [];
@@ -62,7 +63,7 @@ export function steam(b: Builder, spec: TrainSpec): void {
     } else {
       const name = `Boiler band ${bandNames.length + 1}`;
       const from = `${x} - bandWidth / 2`;
-      b.cylinder(name, { body: name }, { base: [from, 0, "boilerAxis"], axis: "X", r: "boilerRadius + printClearance + 0.7 mm", h: "bandWidth" });
+      b.cylinder(name, { body: name }, { base: [from, 0, "boilerAxis"], axis: "X", r: "boilerRadius + printClearance + bandThickness", h: "bandWidth" });
       b.cylinder(`${name} opening`, { cut: name }, { base: [`${from} - 1 mm`, 0, "boilerAxis"], axis: "X", r: "boilerRadius + printClearance", h: "bandWidth + 2 mm" });
       b.box(`${name} foot`, { cut: name }, [`${from} - 1 mm`, `${from} + bandWidth + 1 mm`], ["-bodyWidth", "bodyWidth"], ["boilerAxis - boilerRadius - 5 mm", "deckHeight"]);
       bandNames.push(name);
@@ -80,7 +81,7 @@ export function steam(b: Builder, spec: TrainSpec): void {
     const i = order.indexOf("band");
     b.part(bandNames[0], {
       label: "Boiler band", slot: "trim", role: "detail", copies: bandNames.slice(1),
-      print: { at: [`smokeboxRear - ${i + 1} * trimGap - ${i} * domeDiameter - bandWidth`, 0, "boilerTop + printClearance + 0.35 mm"], down: "-X", note: "Lies flat. Slide the bands onto the boiler before gluing it down." },
+      print: { at: [`smokeboxRear - ${i + 1} * trimGap - ${i} * domeDiameter - bandWidth`, 0, "boilerTop + printClearance + bandThickness / 2"], down: "-X", note: "Lies flat. Slide the bands onto the boiler before gluing it down." },
     });
   }
   declareCab(b);

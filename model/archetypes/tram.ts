@@ -25,11 +25,11 @@ export function tram(b: Builder, spec: TrainSpec): void {
   sideWindows(b, "Side windows", LOWER, ["-windowZone", "windowZone"], Number(o["windowCount"]));
   if (doors) doorways(b);
   windscreens(b, "Windscreen", shape, { panes: 1, ends: "both" });
-  b.derive("lampRadius", "min(2.4 mm, 0.34 * (beltLine - deckHeight))", "Radius of the headlamps");
+  b.derive("lampRadius", "min(2.4 mm, 0.5 * (beltLine - deckHeight) - 0.8 mm - printClearance)", "Radius of the headlamps");
   const lamp = b.v("lampRadius") >= 1.1;
   if (lamp) {
-    b.cylinder("Rear headlamp socket", { cut: LOWER }, { base: ["-bodyEnd - 2 mm", 0, "(deckHeight + beltLine) / 2"], axis: "X", r: "lampRadius + printClearance", h: "2.9 mm" });
-    lamps(b, ["Headlamp front"], LOWER, { y: 0, z: "(deckHeight + beltLine) / 2", r: "lampRadius", back: "bodyEnd - 0.9 mm", tip: "bodyEnd + 0.8 mm" });
+    b.cylinder("Rear headlamp socket", { cut: LOWER }, { base: ["-bodyEnd - 2 mm", 0, "(deckHeight + beltLine) / 2"], axis: "X", r: "lampRadius + printClearance", h: "2.8 mm" });
+    lamps(b, ["Headlamp front"], LOWER, { y: 0, z: "(deckHeight + beltLine) / 2", r: "lampRadius", back: "bodyEnd - 0.8 mm", tip: "bodyEnd + 0.8 mm" });
     b.mirror("Rear headlamp", ["Headlamp front"], "YZ", ["Headlamp rear"]);
   }
   b.split("Colour line", LOWER, UPPER, "beltLine");
@@ -46,7 +46,7 @@ export function tram(b: Builder, spec: TrainSpec): void {
   b.part(UPPER, { slot: "upper", role: "body", print: { at: [0, "bodySide - 1.2 mm", "beltLine"], down: "-Z", note: "Stands on its walls. The window tops are short bridges, no supports." } });
   b.part(WINDOWS, { slot: "windows", role: "body", print: { at: [0, "chassisWidth / 4 + 1 mm", "deckHeight"], down: "-Z", note: "Stands on its flat underside. It lines up the lower and upper body." } });
   b.part(ROOF, { slot: "roof", role: "body", print: { at: [0, 0, "eaves"], down: "-Z", note: "Lies on its flat underside, no supports." } });
-  if (lamp) b.part("Headlamp front", { label: "Headlamp", slot: "pickup", role: "detail", copies: ["Headlamp rear"], print: { at: ["bodyEnd - 0.9 mm", 0, "(deckHeight + beltLine) / 2"], down: "-X", note: "Stands on its back, no supports." } });
+  if (lamp) b.part("Headlamp front", { label: "Headlamp", slot: "pickup", role: "detail", copies: ["Headlamp rear"], print: { at: ["bodyEnd - 0.8 mm", 0, "(deckHeight + beltLine) / 2"], down: "-X", note: "Stands on its back, no supports." } });
   declareChassis(b, spec);
 }
 
@@ -63,9 +63,9 @@ function doorways(b: Builder): void {
           b.prism(`${name} ${end} ${side}`, { cut: LOWER }, { plane: "XZ", span, ...outline });
     }
   };
-  each("Door", "0 mm", ["deckHeight + 0.7 mm", "min(windowTop + 0.9 mm, eaves - 0.6 mm)"], "0.5 mm", "0.8 mm");
+  each("Door", "0 mm", ["deckHeight + 0.9 mm", "min(windowTop + 0.9 mm, eaves - 0.6 mm)"], "0.5 mm", "0.8 mm");
   each("Door window", "min(1.6 mm, 0.2 * doorWidth)", ["windowSill", "windowTop - 0.4 mm"], 0, "min(1.2 mm, 0.12 * doorWidth)");
-  if (b.v("beltLine - deckHeight") >= 4) each("Door panel", "min(1.6 mm, 0.2 * doorWidth)", ["deckHeight + 1.7 mm", "beltLine - 0.8 mm"], "0.9 mm", "0.5 mm");
+  if (b.v("beltLine - deckHeight") >= 4) each("Door panel", "min(1.6 mm, 0.2 * doorWidth)", ["deckHeight + 1.7 mm", "beltLine - 0.8 mm"], "0.8 mm", "0.5 mm");
 }
 
 /** A bow or a pole, cut from one flat shape, that stands in a slot in the roof. */
@@ -84,7 +84,7 @@ function pickup(b: Builder, bow: boolean, lantern: boolean): void {
       points: [["-5 mm", "pickupFoot"], ["5 mm", "pickupFoot"], ["5 mm", "roofTop"], ["8 mm", shoulder], ["6.6 mm", "pickupTop"], ["-6.6 mm", "pickupTop"], ["-8 mm", shoulder], ["-5 mm", "roofTop"]],
     });
     // The opening leaves a frame
-    if (b.v("pickupHeight") >= 3) b.prism("Pickup opening", { cut: PICKUP }, { plane: "YZ", span: ["-3 mm", "3 mm"], points: [["-3.2 mm", "roofTop + 0.5 mm"], ["3.2 mm", "roofTop + 0.5 mm"], ["5.6 mm", "pickupTop - 1.5 mm"], ["-5.6 mm", "pickupTop - 1.5 mm"]] });
+    if (b.v("pickupHeight") >= 3) b.prism("Pickup opening", { cut: PICKUP }, { plane: "YZ", span: ["-3 mm", "3 mm"], points: [["-3 mm", "roofTop + 0.5 mm"], ["3 mm", "roofTop + 0.5 mm"], ["5 mm", "pickupTop - 1.5 mm"], ["-5 mm", "pickupTop - 1.5 mm"]] });
     b.part(PICKUP, { slot: "pickup", role: "detail", print: { at: [`-${half}`, 0, "(pickupFoot + roofTop) / 2"], down: "-X", note: "Lies flat, no supports." } });
     return;
   }

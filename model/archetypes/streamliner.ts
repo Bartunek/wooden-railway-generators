@@ -2,7 +2,7 @@
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Arc, Builder, Expr, Section, Span } from "../builder.ts";
 import { drop, roofRibs } from "../kit/bodywork.ts";
-import { CABIN_WALL, cabinParams, cabinWalls, coreDowels, hollowCabin, lamps, sideWindows, STRIPE_Z, stripePrint, stripes, type CabinShape } from "../kit/cabin.ts";
+import { CABIN_WALL, cabinParams, cabinWalls, coreDowels, hollowCabin, lamps, sideWindows, STRIPE_HALF, STRIPE_Z, stripePrint, stripes, type CabinShape } from "../kit/cabin.ts";
 import { declareChassis } from "../kit/chassis.ts";
 import { dowelJoint } from "../kit/hardware.ts";
 import { CHASSIS } from "../kit/names.ts";
@@ -40,10 +40,12 @@ export function streamliner(b: Builder, spec: TrainSpec): void {
   sideWindows(b, "Side windows", BODY, [`tailFront + ${post}`, `noseRear - (${post})`], Number(o["windowCount"]));
   const middle = "(tailFront + noseRear) / 2";
   b.prism(ROOF, { body: ROOF }, { plane: "YZ", span: ["tailFront", "noseRear"], ...outline("main", main, "eaves") });
-  roofRibs(b, BODY, ROOF, ["tailFront + 2 mm", "noseRear - 2 mm"], { outside: "bodySide", wall: CABIN_WALL });
+  // The ribs stand on the windows block, further in than the walls, so that the roof keeps thick edges.
+  roofRibs(b, WINDOWS, ROOF, ["tailFront + 3.5 mm", "noseRear - 3.5 mm"], { outside: "bodySide - cabinWall - coreGap", wall: "1.6 mm" });
   if (b.v("noseRear - tailFront") >= 19) coreDowels(b, "Body", WINDOWS, middle, "min(0.55 * (noseRear - tailFront), noseRear - tailFront - 10 mm)");
   else dowelJoint(b, "Body", CHASSIS, WINDOWS, [middle, 0, "deckHeight"]);
-  const stripe = { side: "bodySide", x: ["tailFront + 0.8 mm", "noseRear - 0.8 mm"] as Span, z: STRIPE_Z };
+  b.derive("stripeHalf", STRIPE_HALF, "Half the height of the stripes");
+  const stripe = { side: "bodySide", x: ["tailFront + 1.6 mm", "noseRear - 1.6 mm"] as Span, z: STRIPE_Z };
   if (o["stripe"]) {
     stripes(b, ["Stripe left", "Stripe right"], BODY, stripe);
     b.part("Stripe left", { label: "Stripe", slot: "trim", role: "detail", copies: ["Stripe right"], print: stripePrint(stripe) });
@@ -112,24 +114,31 @@ function nose(b: Builder, main: Shape): void {
   b.loft(NOSE, { body: NOSE }, skin);
 
   // The windscreen is cut from the same skin, so that it lies flush in the nose
-  b.derive("screenRear", "noseRear + max(1.2 mm, 0.1 * noseLength)", "Rear edge of the windscreen");
-  b.derive("screenFront", "noseRear + 0.56 * noseLength", "Front edge of the windscreen");
-  b.derive("screenFoot", "min(height - 0.42 * noseDrop - 1.6 mm, max(windowSill, deckHeight + 3.6 mm))", "Lower edge of the windscreen");
-  const screen = b.v("screenFront - screenRear") >= 2.5 && b.v("screenFoot - deckHeight") >= 3;
+  b.derive("screenRear", "noseRear + max(1.3 mm + printClearance, 0.1 * noseLength)", "Rear edge of the windscreen");
+  b.derive("screenFront", "noseRear + 0.56 * noseLength", "Front edge of the windscreen at its top");
+  b.derive("screenTop", "height - 0.42 * noseDrop", "Height of the nose at that edge");
+  b.derive("screenFoot", "min(screenTop - 1.6 mm, max(windowSill, deckHeight + 3.6 mm, screenTop - (screenFront - screenRear) + 2.5 mm))", "Lower edge of the windscreen");
+  const screen = b.v("screenFront - screenRear") >= 4.1 && b.v("screenFoot - deckHeight") >= 3;
   if (screen) {
     b.loft(SCREEN, { body: SCREEN }, skin);
-    b.box("Windscreen shape", { intersect: SCREEN }, ["screenRear", "screenFront"], ["-bodyWidth", "bodyWidth"], ["screenFoot", "height + 5 mm"]);
-    b.box("Windscreen seat", { cut: NOSE }, ["screenRear - printClearance", "screenFront + printClearance"], ["-bodyWidth", "bodyWidth"], ["screenFoot - printClearance", "height + 5 mm"]);
-    b.part(SCREEN, { slot: "windows", role: "body", print: { at: ["(screenRear + screenFront) / 2", 0, "screenFoot"], down: "-Z", note: "Stands on its flat underside, no supports." } });
+    // The front leans forwards at 45 degrees: the nose is printed on its rear end, and its seat then needs no supports.
+    const wedge = (gap: string): { plane: "XZ"; span: Span; points: [Expr, Expr][] } => {
+      const [rear, low, high] = [`screenRear - ${gap}`, `screenFoot - ${gap}`, "height + 5 mm"];
+      const front = (z: string) => `screenFront - screenTop + (${z}) + 1.4142136 * ${gap}`;
+      return { plane: "XZ", span: ["-bodyWidth", "bodyWidth"], points: [[rear, low], [front(low), low], [front(high), high], [rear, high]] };
+    };
+    b.prism("Windscreen shape", { intersect: SCREEN }, wedge("0 mm"));
+    b.prism("Windscreen seat", { cut: NOSE }, wedge("printClearance"));
+    b.part(SCREEN, { slot: "windows", role: "body", print: { at: ["screenRear + 0.8 mm", 0, "screenFoot"], down: "-Z", note: "Stands on its flat underside, no supports." } });
   }
-  b.derive("lampRadius", `min(2 mm, 0.24 * (${tip.top} - deckHeight))`, "Radius of the headlamps");
-  if (b.v("lampRadius") >= 1.1) {
-    const at = { y: `0.92 * ${tip.side}`, z: `deckHeight + 0.5 * (${tip.top} - deckHeight)`, r: "lampRadius", back: "bodyEnd - 0.05 * noseLength - 1.6 mm", tip: "bodyEnd + 0.2 mm" };
+  b.derive("lampRadius", `min(2 mm, 0.23 * (${tip.top} - deckHeight))`, "Radius of the headlamps");
+  if (b.v("lampRadius") >= 1.05) {
+    const at = { y: `0.92 * ${tip.side}`, z: `deckHeight + 0.54 * (${tip.top} - deckHeight)`, r: "lampRadius", back: "bodyEnd - 0.05 * noseLength - 1.6 mm", tip: "bodyEnd + 0.2 mm" };
     lamps(b, ["Headlamp left", "Headlamp right"], NOSE, at);
     b.part("Headlamp left", { label: "Headlamp", slot: "trim", role: "detail", copies: ["Headlamp right"], print: { at: [at.back, at.y, at.z], down: "-X", note: "Stands on its back, no supports." } });
   }
   dowelJoint(b, NOSE, CHASSIS, NOSE, ["noseRear + max(2.6 mm, 0.3 * noseLength)", 0, "deckHeight"]);
-  b.part(NOSE, { slot: "nose", role: "body", print: { at: ["noseRear + glueGap", 0, "deckHeight + 0.4 * (screenFoot - deckHeight)"], down: "-X", note: "Stands on its flat rear end, tip up, no supports." } });
+  b.part(NOSE, { slot: "nose", role: "body", print: { at: ["noseRear + glueGap", 0, "deckHeight + 0.4 * (screenFoot - deckHeight)"], down: "-X", note: "Stands on its flat rear end, tip up, no supports: the seat of the windscreen overhangs by 45 degrees." } });
 }
 
 function makeTail(b: Builder, main: Shape, round: boolean): void {

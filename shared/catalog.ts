@@ -142,7 +142,7 @@ export const KIT_OPTIONS = {
   wheelStyle: pick("Wheel style", "Running gear", "disc", { disc: "Disc", spoked: "Spoked" }, "Spoked wheels look older and use the spoke count."),
   spokeCount: count("Spokes", "Running gear", [4, 6, 10], "Used by spoked wheels only."),
   assembly: pick("Axles", "Running gear", "steel-pin", { "steel-pin": "Steel pin", "printed-axle": "Printed axle", "bought-wheels": "Bought wheel sets" }, "How wheels and axles are made. Steel pins are strongest."),
-  coupler: pick("Coupler", "Coupler", "magnet-screw", { "magnet-screw": "Ring magnet with screw", "magnet-press": "Magnet pressed or glued in", none: "None" }, "A screw through a countersunk ring magnet holds it mechanically. A pressed magnet snaps in behind a thin lip."),
+  coupler: pick("Coupler", "Coupler", "magnet-screw", { "magnet-screw": "Ring magnet with screw", "magnet-press": "Magnet behind a pinned plug", none: "None" }, "A screw through a countersunk ring magnet holds it mechanically. A plain disc magnet goes in from below, behind a closed front, and is locked by a glued plug with a pin through it."),
 } satisfies Record<string, OptionSpec>;
 export type KitOption = keyof typeof KIT_OPTIONS;
 
@@ -161,6 +161,12 @@ export const WHEEL_ROOM = 1;
 export const DECK_BOARDS = 2.4;
 /** Thinnest wall this app allows anywhere: a manufacturing choice, not a BRIO figure. */
 export const MIN_WALL = 1.2;
+/** Closed front that keeps a plain disc magnet in its coupler. It also keeps coupled magnets this much further apart, on each side. */
+export const MAGNET_COVER = MIN_WALL;
+/** The slot behind such a magnet: longer than the magnet by `play`, and long enough for a plug around its pin. */
+export const PLUG_SLOT = { play: 0.6, least: 4.4 };
+/** How far that slot may reach into the body, clear of the axles. */
+export const PLUG_REACH = 4;
 
 // ---------------------------------------------------------------- archetype builder
 
@@ -252,7 +258,7 @@ export const flatLoadWidth = (p: Num<"stakeDiameter">, o: Opt<"stakesPerSide">):
 /** Width of the raised bands around boilers and tanks. */
 export const BAND_WIDTH = 1.8;
 /** How far a band stands out from the boiler or tank. */
-const bandRise = (p: Num<never>): number => 0.7 + p.printClearance;
+const bandRise = (p: Num<never>): number => MIN_WALL + p.printClearance;
 
 /** Order of domes and bands along a boiler, from front to rear, spread as evenly as possible. */
 export function boilerLayout(domes: number, bands: number): { order: ("dome" | "band")[]; domes: number; bands: number } {
@@ -296,7 +302,7 @@ const list: Archetype[] = [
     params: {
       boilerDiameter: mm("Boiler diameter", "Boiler", [12, 20, 34], "Diameter of the boiler."),
       boilerSink: advanced(mm("Boiler set into deck", "Boiler", [1, 2, 8], "How much of the boiler is cut flat where it stands on the deck. More gives a wider, stronger joint.")),
-      smokeboxLength: mm("Smokebox length", "Boiler", [6.5, 12, 30], "Front section of the boiler, under the chimney."),
+      smokeboxLength: mm("Smokebox length", "Boiler", [9, 12.5, 30], "Front section of the boiler, under the chimney."),
       frontDeck: mm("Front deck", "Boiler", [0, 4, 20], "Open deck in front of the boiler."),
       chimneyHeight: mm("Chimney height", "Chimney and domes", [2, 8, 20], "Height above the top of the boiler."),
       chimneyDiameter: mm("Chimney diameter", "Chimney and domes", [4, 8, 16], "Diameter at the foot of the chimney."),
@@ -342,7 +348,7 @@ const list: Archetype[] = [
         problem(p.boilerSink > p.boilerDiameter / 4, "boilerSink", `The boiler can be set in at most ${p.boilerDiameter / 4} mm, a quarter of its diameter.`),
         problem(p.deckHeight - p.boilerSink + p.boilerDiameter > p.height - 1, "height", "The cab roof must be at least 1 mm higher than the boiler."),
         problem(boiler < p.smokeboxLength + 8, "cabLength", "Cab, front deck and smokebox leave less than 8 mm of boiler."),
-        problem(p.chimneyDiameter > Math.min(p.boilerDiameter - 2, p.smokeboxLength - 2.4 - 2 * p.printClearance), "chimneyDiameter", "The chimney does not fit on the smokebox."),
+        problem(p.chimneyDiameter > Math.min(p.boilerDiameter - 2, p.smokeboxLength - 1.4 - 2 * MIN_WALL - 2 * p.printClearance), "chimneyDiameter", "The chimney does not fit on the smokebox."),
         problem(2 * widest > p.bodyWidth, o.chimneyStyle === "flared" ? "chimneyFlareAngle" : "chimneyDiameter", "The chimney is wider than the body."),
         problem(Number(o.domes) > 0 && p.domeDiameter > p.boilerDiameter - 2, "domeDiameter", "The domes are too wide for the boiler."),
         problem(order.length > 0 && gap < 0.5 + p.printClearance, bands > 0 ? "boilerBands" : "domes", "The domes and bands do not fit on the boiler."),
@@ -354,8 +360,8 @@ const list: Archetype[] = [
     },
     presets: [
       { id: "steam-fern", name: "Fern", description: "A friendly green engine with a flared brass chimney." },
-      { id: "steam-old-copper", name: "Old Copper", description: "A frontier engine with a balloon chimney and two domes.", params: { boilerDiameter: 18, chimneyDiameter: 9, chimneyHeight: 10, domeDiameter: 8, domeHeight: 6, cabLength: 20, height: 45, roofRadius: 40 }, options: { chimneyStyle: "balloon", domes: 2, wheelStyle: "spoked", spokeCount: 8 }, colors: { boiler: "#7a2e2a", cab: "#a8462f", roof: "#33302e", trim: "#c47a45", wheels: "#8c2f27" } },
-      { id: "steam-harbour", name: "Harbour Blue", description: "A stout express engine with a big boiler and a short chimney.", params: { boilerDiameter: 23, chimneyHeight: 5, chimneyDiameter: 9, domeHeight: 4, domeDiameter: 10, cabLength: 24, height: 47 }, options: { chimneyStyle: "straight", boilerBands: 3 }, colors: { boiler: "#27548a", cab: "#27548a", roof: "#d9e2ec", trim: "#d8b45a" } },
+      { id: "steam-old-copper", name: "Old Copper", description: "A frontier engine with a balloon chimney and two domes.", params: { boilerDiameter: 18, smokeboxLength: 13.5, chimneyDiameter: 9, chimneyHeight: 10, domeDiameter: 8, domeHeight: 6, cabLength: 20, height: 45, roofRadius: 40 }, options: { chimneyStyle: "balloon", domes: 2, wheelStyle: "spoked", spokeCount: 8 }, colors: { boiler: "#7a2e2a", cab: "#a8462f", roof: "#33302e", trim: "#c47a45", wheels: "#8c2f27" } },
+      { id: "steam-harbour", name: "Harbour Blue", description: "A stout express engine with a big boiler and a short chimney.", params: { boilerDiameter: 23, smokeboxLength: 13.5, chimneyHeight: 5, chimneyDiameter: 9, domeHeight: 4, domeDiameter: 10, cabLength: 24, height: 47 }, options: { chimneyStyle: "straight", boilerBands: 3 }, colors: { boiler: "#27548a", cab: "#27548a", roof: "#d9e2ec", trim: "#d8b45a" } },
     ],
   }),
 
@@ -782,7 +788,7 @@ const list: Archetype[] = [
       logDiameter: mm("Log diameter", "Logs", [5, 9, 24], "Diameter of each log."),
       logLength: mm("Log length", "Logs", [20, 66, 156], "Length of the logs."),
       bolsterHeight: mm("Bolster height", "Stakes", [1.5, 3, 8], "Height of the cross beams under the logs."),
-      bolsterWidth: mm("Bolster width", "Stakes", [3, 5, 14], "Width of the cross beams along the wagon."),
+      bolsterWidth: mm("Bolster width", "Stakes", [3, 6, 14], "Width of the cross beams along the wagon."),
       stakeThickness: mm("Stake thickness", "Stakes", [2, 3, 6], "Thickness of the stakes across the wagon."),
       stakeAngle: deg("Stake angle", "Stakes", [75, 90, 90], "Slope of the stakes from the horizontal. The body width is measured at their tops."),
     },

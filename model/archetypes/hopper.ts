@@ -40,7 +40,7 @@ export function hopper(b: Builder, spec: TrainSpec): void {
     ribFrames(b, names, BODY, {
       x: ["-ribEnd", "ribEnd"], z: ["deckHeight", "wallTop"], rail: "min(1.6 mm, 0.4 * rimHeight)", wall: "wallThickness", count: ribs,
       // The ribs end where the slopes do
-      trim: (body, gap) => b.prism(`${body} slopes`, { intersect: body }, { plane: "XZ", span: ["-bodyWidth", "2 * bodyWidth"], points: outline(`0.8 mm - ${gap}`, ["deckHeight - 1 mm", "height"]) }),
+      trim: (body, gap) => b.prism(`${body} slopes`, { intersect: body }, { plane: "XZ", span: ["-bodyWidth", "2 * bodyWidth"], points: outline(gap === "0 mm" ? "0.3 mm" : "-1 mm", ["deckHeight - 1 mm", "height"]) }),
     });
     b.part(names[0], { label: "Ribs", slot: "ribs", role: "detail", copies: [names[1]], print: { at: ["-ribEnd + ribPitch / 2", "bodyWidth / 2", "wallTop - 0.5 mm"], down: "Y", note: "Lies on its outer face, no supports." } });
   }
@@ -54,7 +54,7 @@ export function hopper(b: Builder, spec: TrainSpec): void {
     b.derive("loadTop", "height + loadHeight", "Top of the load");
     b.derive("loadEnd", `${hole.x[1]} - printClearance`, "Half the length of the load");
     b.derive("loadSide", `${hole.side} - printClearance`, "Half the width of the load");
-    b.derive("loadCorner", "max(0.6 mm, insideCorner - 1 mm - 2 * printClearance)", "Rounding of the load's upright corners");
+    b.derive("loadCorner", "max(0.6 mm, insideCorner - 1.2 mm - 2 * printClearance)", "Rounding of the load's upright corners");
     b.derive("loadEdge", "height - 0.8 mm", "Where the load meets the rim");
     b.derive("loadRun", kind === "gravel" ? "0.85 * loadSide" : "0.62 * loadSide", "Length of the heap's slopes");
     roundedBox(b, LOAD, ["-loadEnd", "loadEnd"], ["-loadSide", "loadSide"], ["floorTop", "loadTop + 2 mm"], "Z", "loadCorner");
@@ -64,7 +64,7 @@ export function hopper(b: Builder, spec: TrainSpec): void {
   }
   const steep = b.v("slopeRun") <= 1.01;
   b.part(BODY, { slot: "body", role: "body", print: { at: [0, "chassisWidth / 4 + 1 mm", "deckHeight"], down: "-Z", supports: steep ? "none" : "needed", note: steep ? "Stands on its floor, no supports." : "Stands on its floor. Ends flatter than 45 degrees need supports." } });
-  b.part(RIM_PART, { slot: "ribs", role: "body", print: { at: [0, "(bodyWidth / 2 + wallSide - wallThickness - 1 mm - printClearance) / 2", "height"], down: "Z", note: "Print upside down, lip up." } });
+  b.part(RIM_PART, { slot: "ribs", role: "body", print: { at: [0, "(bodyWidth / 2 + wallSide - wallThickness - 1.2 mm - printClearance) / 2", "height"], down: "Z", note: "Print upside down, lip up." } });
   declareChassis(b, spec);
 }
 

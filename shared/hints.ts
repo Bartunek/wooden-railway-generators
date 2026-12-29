@@ -3,7 +3,7 @@
  * Functions here expect a spec that passed validateSpec / validateConsist.
  * Numbers about BRIO come from compat.ts. Thresholds that are this app's own judgement are named constants below.
  */
-import { CATALOG, MIN_WALL, type ArchetypeId, type ParamDef } from "./catalog.ts";
+import { CATALOG, MAGNET_COVER, MIN_WALL, type ArchetypeId, type ParamDef } from "./catalog.ts";
 import { COMPAT, DOCUMENTED_TRACKS, FACTS, MAGNET_STOCK, STRAIGHTS, aboveTrackTop, type CompatKey, type Confidence, type Quantity, type SourceId } from "./compat.ts";
 import { coupledHalfGap, curveSweep, fluxIndex, grooveClearance, maxWheelbase, rampClearance } from "./geometry.ts";
 import { createSpec, validateSpec, type ConsistSpec, type TrainSpec } from "./spec.ts";
@@ -491,8 +491,8 @@ export function evaluate(spec: TrainSpec): Hint[] {
     const loose = spec.options.coupler === "magnet-press";
     add({
       id: "magnet-safety", param: "magnetDiameter", severity: loose ? "warn" : "ok", value: clean(fluxIndex(d, t)), target: FACTS.fluxIndexLimitKG2mm2,
-      title: loose ? "A pressed or glued magnet can come loose" : "Magnets are held by a screw",
-      detail: `Swallowed magnets can cause severe injury. A neodymium magnet of this size is about ${times} times over the toy limit for a loose magnet, so it must never come off. ${loose ? "Glue alone is not enough, least of all in wood. Use a ring magnet with a screw." : "Check regularly that the screws are tight."} This is not a safety certificate.`,
+      title: loose ? "Lock every magnet plug with its pin" : "Magnets are held by a screw",
+      detail: `Swallowed magnets can cause severe injury. A neodymium magnet of this size is about ${times} times over the toy limit for a loose magnet, so it must never come off. ${loose ? `It sits behind a closed ${MAGNET_COVER} mm front and a plug. Glue alone is not enough: the pin through the plug must be in. A ring magnet with a screw is easier to check. The closed front also keeps coupled magnets ${2 * MAGNET_COVER} mm apart when both are made this way, so they pull less.` : "Check regularly that the screws are tight."} This is not a safety certificate.`,
       confidence: "high", sourceIds: ["en71-1", "cfr-1262"],
     });
     add({

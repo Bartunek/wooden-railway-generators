@@ -100,7 +100,7 @@ function joinHalves(b: Builder, hollow: boolean): void {
 }
 
 const doorX: Span = ["bodyLength / 2 - doorPlace - doorWidth", "bodyLength / 2 - doorPlace"];
-const doorZ: Span = ["deckHeight + 0.8 mm", "min(eaves - 0.5 mm, windowTop + 0.8 mm)"];
+const doorZ: Span = ["deckHeight + 0.8 mm + printClearance", "min(eaves - 0.5 mm, windowTop + 0.8 mm)"];
 
 function recesses(b: Builder): void {
   b.derive("doorPlace", "2 mm + 0.3 * min(wallCorner, 4 mm)", "Distance of the doors from the ends");
@@ -118,7 +118,7 @@ function makeDoors(b: Builder): void {
   roundedBox(b, first, doorX, ["wallSide - 0.6 mm", "wallSide + 0.7 mm"], doorZ, "Y", "min(0.8 mm, 0.12 * doorWidth)");
   const frame = "min(1.6 mm, 0.2 * doorWidth)";
   const x: Span = [`${doorX[0]} + ${frame}`, `${doorX[1]} - ${frame}`];
-  const y: Span = ["wallSide + 0.1 mm", "bodyWidth"];
+  const y: Span = ["wallSide + 0.2 mm", "bodyWidth"];
   b.prism("Door window", { cut: first }, { plane: "XZ", span: y, ...roundRect(x, ["windowSill + 0.3 mm", `${doorZ[1]} - ${frame}`], "min(0.8 mm, 0.12 * doorWidth)") });
   if (b.v("waist - deckHeight") >= 4.4) b.prism("Door panel", { cut: first }, { plane: "XZ", span: y, ...roundRect(x, [`${doorZ[0]} + 1.2 mm`, "waist - 0.6 mm"], "0.4 mm") });
   b.mirror("Right front door", [first], "XZ", [others[0]!]);

@@ -1,9 +1,9 @@
 /** The chassis with its axle bores and couplers. It is the same for every vehicle, so the fit to bought parts lives here. */
-import { WHEEL_ROOM } from "../../shared/catalog.ts";
+import { MAGNET_COVER, PLUG_SLOT, WHEEL_ROOM } from "../../shared/catalog.ts";
 import type { TrainSpec } from "../../shared/spec.ts";
-import type { Axis, Builder, Expr, Expr3 } from "../builder.ts";
+import type { Axis, Builder, Expr, Expr3, Span } from "../builder.ts";
 import { countersink, screw, step } from "./hardware.ts";
-import { AXLES, CHASSIS, COUPLER_SCREWS, MAGNETS } from "./names.ts";
+import { AXLES, CHASSIS, COUPLER_SCREWS, MAGNET_PLUGS, MAGNETS, PLUG_PINS } from "./names.ts";
 
 const ENDS = [
   { end: "front", sign: "1", out: "X", into: "-X" },
@@ -25,8 +25,10 @@ export function chassisParams(b: Builder, spec: TrainSpec): void {
     b.derive("screwReach", "min(12 mm, couplerProtrusion + 5 mm)", "Longest screw that stays clear of the axle");
     b.derive("screwLength", "if(ge(screwReach, 12 mm), 12 mm, if(ge(screwReach, 10 mm), 10 mm, 8 mm))", "Length of the bought magnet screw");
   } else {
-    b.derive("magnetLip", "0.6 mm", "Thickness of the lip in front of the magnet");
-    b.derive("magnetOpening", "magnetDiameter - 0.3 mm", "The magnet snaps in past this opening, which then holds it");
+    b.derive("magnetCover", `${MAGNET_COVER} mm`, "Closed wall in front of the magnet, which cannot leave that way");
+    b.derive("plugSlot", `max(magnetThickness + ${PLUG_SLOT.play} mm, ${PLUG_SLOT.least} mm + 2 * printClearance)`, "Length of the slot behind the magnet: the magnet goes in there from below, then the plug");
+    b.derive("keelSide", "couplerRadius + 0.1 mm", "Outside of the coupler's square lower part around the plug");
+    b.derive("plugPin", "1.75 mm", "Pin through the plug: a piece of filament");
   }
 }
 
@@ -100,16 +102,13 @@ function coupler(b: Builder, spec: TrainSpec, { end, sign, out, into }: (typeof 
   b.round(`${housing} edge`, housing, "min(0.8 mm, 0.45 * couplerWall)", [[face[0], 0, "couplerHeight + couplerRadius"]]);
   b.combine(`${housing} joined`, "join", CHASSIS, [housing]);
 
-  const behind: Expr = screwed ? "0 mm" : "magnetLip";
+  const behind: Expr = screwed ? "0 mm" : "magnetCover";
   const seat = step(into, face, behind);
   if (screwed) b.cylinder(`Magnet pocket ${end}`, { cut: CHASSIS }, { base: step(into, face, "-1 mm"), axis: into, r: "magnetPocket / 2", h: "magnetThickness + 1 mm" });
-  else {
-    b.cylinder(`Magnet pocket ${end}`, { cut: CHASSIS }, { base: seat, axis: into, r: "magnetPocket / 2", h: "magnetThickness" });
-    b.cylinder(`Magnet opening ${end}`, { cut: CHASSIS }, { base: step(into, face, "-1 mm"), axis: into, r: "magnetOpening / 2", h: "magnetLip + 1.2 mm" });
-  }
+  else plug(b, { end, sign, into, out });
   b.cylinder(`Magnet ${end}`, { body: magnet }, { base: seat, axis: into, r: "magnetDiameter / 2", h: "magnetThickness" });
   b.round(`Magnet ${end} edges`, magnet, "0.2 mm", [[seat[0], 0, "couplerHeight + magnetDiameter / 2"], [step(into, seat, "magnetThickness")[0], 0, "couplerHeight + magnetDiameter / 2"]]);
-  b.zone(CHASSIS, "magnet-pocket", step(into, seat, "magnetThickness / 2"), out, "magnetPocket", "magnetThickness", screwed ? "The screw holds the magnet." : "The lip in front holds the magnet.");
+  b.zone(CHASSIS, "magnet-pocket", step(into, seat, "magnetThickness / 2"), out, "magnetPocket", "magnetThickness", screwed ? "The screw holds the magnet." : "The closed front and the pinned plug behind hold the magnet.");
 
   if (screwed) {
     const bolt = COUPLER_SCREWS[i];
@@ -119,6 +118,40 @@ function coupler(b: Builder, spec: TrainSpec, { end, sign, out, into }: (typeof 
     b.overlapOnPurpose(bolt, CHASSIS, "The screw cuts its thread into the pilot hole");
     b.zone(CHASSIS, "screw-hole", step(into, face, "(screwLength + 0.5 mm + magnetThickness) / 2"), out, "screwPilot", "screwLength + 0.5 mm - magnetThickness");
   }
+}
+
+/**
+ * The magnet cannot leave through the closed front. It goes into a slot from below, slides forwards into its pocket, and a
+ * glued plug fills the slot behind it. A pin across the plug holds that even if the glue fails.
+ */
+function plug(b: Builder, { end, sign, into, out }: { end: "front" | "rear"; sign: string; into: Axis; out: Axis }): void {
+  const i = end === "front" ? 0 : 1;
+  const [body, pin] = [MAGNET_PLUGS[i], PLUG_PINS[i]];
+  /** Position along X, measured from the front face of the coupler towards the vehicle. */
+  const at = (depth: string) => `${sign} * (couplerFace - (${depth}))`;
+  const span = (from: string, to: string): Span => (sign === "1" ? [at(to), at(from)] : [at(from), at(to)]);
+  const slot = "magnetCover + magnetThickness";
+  const bottom = "couplerHeight - keelSide";
+
+  const keel = `Coupler keel ${end}`;
+  const x = span(`${slot} - 1.2 mm`, "couplerProtrusion + blockInset + 2 mm");
+  b.box(keel, { body: keel }, x, ["-keelSide", "keelSide"], [bottom, "couplerHeight"]);
+  b.round(`${keel} edges`, keel, "min(0.8 mm, 0.5 * couplerWall)", ["keelSide", "-keelSide"].map((y): Expr3 => [`(${x[0]} + ${x[1]}) / 2`, y, bottom]));
+  b.combine(`${keel} joined`, "join", CHASSIS, [keel]);
+
+  const from: Expr3 = [at("magnetCover"), 0, "couplerHeight"];
+  b.cylinder(`Magnet pocket ${end}`, { cut: CHASSIS }, { base: from, axis: into, r: "magnetPocket / 2", h: "magnetThickness + plugSlot" });
+  b.box(`Magnet slot ${end}`, { cut: CHASSIS }, span(slot, `${slot} + plugSlot`), ["-magnetPocket / 2", "magnetPocket / 2"], ["0 mm", "couplerHeight"]);
+
+  const r = "(magnetPocket / 2 - printClearance)";
+  b.prism(body, { body }, {
+    plane: "YZ", span: span(`${slot} + printClearance`, `${slot} + plugSlot - printClearance`),
+    points: [[`-${r}`, bottom], [r, bottom], [r, "couplerHeight"], [`-${r}`, "couplerHeight"]], arcs: [{ from: 2, through: ["0 mm", `couplerHeight + ${r}`] }],
+  });
+  const middle: Expr3 = [at(`${slot} + plugSlot / 2`), "-keelSide", "couplerHeight - max(1.6 mm, 0.4 * keelSide)"];
+  b.cylinder(`${pin} hole`, { cut: [CHASSIS, body] }, { base: step("-Y", middle, "1 mm"), axis: "Y", r: "plugPin / 2 + 0.125 mm", h: "2 * keelSide + 2 mm" });
+  b.cylinder(pin, { body: pin }, { base: middle, axis: "Y", r: "plugPin / 2", h: "2 * keelSide" });
+  b.zone(CHASSIS, "magnet-pocket", [at(`${slot} + plugSlot / 2`), 0, "couplerHeight"], out, "magnetPocket", "plugSlot", "The slot for the magnet and its plug, open below.");
 }
 
 /** Colours and declares the chassis and coupler parts. Call when no more cuts into the chassis follow. */
@@ -138,5 +171,12 @@ export function declareChassis(b: Builder, spec: TrainSpec): void {
     label: "Magnet", slot: "magnets", role: "magnet", copies: [MAGNETS[1]],
     purchase: screwed ? `Neodymium ring magnet ${size}, countersunk for an M3 screw. Front and rear need opposite poles outwards.` : `Neodymium disc magnet ${size}. Front and rear need opposite poles outwards.`,
   });
+  if (!screwed) {
+    b.part(MAGNET_PLUGS[0], {
+      label: "Magnet plug", slot: "chassis", role: "detail", copies: [MAGNET_PLUGS[1]],
+      print: { at: ["couplerFace - magnetCover - magnetThickness - printClearance", 0, "couplerHeight"], down: "X", note: "Lies flat, no supports. Put the magnet into the slot from below and push it forwards against the closed front. Glue the plug in behind it, then push a piece of 1.75 mm filament through the side holes and glue its ends." },
+    });
+    b.part(PLUG_PINS[0], { label: "Plug pin", slot: "axles", role: "detail", copies: [PLUG_PINS[1]], purchase: `Piece of 1.75 mm filament, ${Math.round(b.v("2 * keelSide") * 10) / 10} mm long: the pin that locks a magnet plug. Never leave it out` });
+  }
   if (screwed) b.part(COUPLER_SCREWS[0], { label: "Magnet screw", slot: "axles", role: "screw", copies: [COUPLER_SCREWS[1]], purchase: `M3 x ${b.v("screwLength")} mm countersunk steel screw` });
 }

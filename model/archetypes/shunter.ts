@@ -71,7 +71,7 @@ export function shunter(b: Builder, spec: TrainSpec): void {
     seat(b, EXHAUST, [BONNET], ["exhaustX", 0, "exhaustFoot"], "exhaustDiameter / 2");
     b.cylinder(EXHAUST, { body: EXHAUST }, { base: ["exhaustX", 0, "exhaustFoot"], axis: "Z", r: "exhaustDiameter / 2", h: "exhaustTop - exhaustFoot" });
     b.round("Exhaust rim", EXHAUST, "min(0.5 mm, 0.4 * exhaustHeight)", [["exhaustX + exhaustDiameter / 2", 0, "exhaustTop"]]);
-    b.cylinder("Exhaust opening", { cut: EXHAUST }, { base: ["exhaustX", 0, "exhaustTop - min(2.5 mm, 0.6 * exhaustHeight)"], axis: "Z", r: "0.28 * exhaustDiameter", h: "exhaustHeight + 2 mm" });
+    b.cylinder("Exhaust opening", { cut: EXHAUST }, { base: ["exhaustX", 0, "exhaustTop - min(2.5 mm, 0.6 * exhaustHeight)"], axis: "Z", r: "min(0.28 * exhaustDiameter, exhaustDiameter / 2 - 1.25 mm)", h: "exhaustHeight + 2 mm" });
   }
 
   const own = [BONNET, ...(lit ? lampNames : []), ...(exhaust ? [EXHAUST] : [])];

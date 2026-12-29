@@ -1,6 +1,6 @@
 /** The vehicle and train documents: types, creation, strict validation and JSON. Nothing is ever clamped silently. */
 import {
-  ALL_PRESETS, CATALOG, isArchetypeId, MIN_WALL, WHEEL_ROOM,
+  ALL_PRESETS, CATALOG, isArchetypeId, MAGNET_COVER, MIN_WALL, PLUG_REACH, PLUG_SLOT, WHEEL_ROOM,
   type Archetype, type ArchetypeId, type KitOption, type KitParam, type OptionDef, type OptionValue,
 } from "./catalog.ts";
 
@@ -255,7 +255,9 @@ function geometryIssues(spec: TrainSpec, type: Archetype): SpecIssue[] {
     need(p.couplerHeight <= highest + EPS, "couplerHeight", `The coupler reaches above the deck. The magnet centre can be at most ${n(highest)} mm high.`);
     need(housingR <= p.chassisWidth / 2 - 0.3 + EPS, "chassisWidth", `The couplers are wider than the undercarriage and would rub on the wheels. It must be at least ${n(2 * housingR + 0.6)} mm wide.`);
     need(p.couplerHeight - housingR >= p.underbodyHeight - 2 - EPS, "couplerHeight", `The coupler hangs too low. The magnet centre must be at least ${n(p.underbodyHeight - 2 + housingR)} mm high.`);
-    need(p.couplerProtrusion >= p.magnetThickness + MIN_WALL - EPS, "couplerProtrusion", `The coupler is too short to hold the magnet. It must stand out at least ${n(p.magnetThickness + MIN_WALL)} mm.`);
+const slot = Math.max(p.magnetThickness + PLUG_SLOT.play, PLUG_SLOT.least + 2 * p.printClearance);
+    const least = o.coupler === "magnet-press" ? MAGNET_COVER + p.magnetThickness + slot - PLUG_REACH : p.magnetThickness + MIN_WALL;
+    need(p.couplerProtrusion >= least - EPS, "couplerProtrusion", `The coupler is too short to hold the magnet. It must stand out at least ${n(least)} mm.`);
     // The head of an M3 countersunk screw sits inside the magnet.
     if (o.coupler === "magnet-screw") {
       need(p.magnetDiameter >= RING_MAGNET.diameter - EPS, "magnetDiameter", `A countersunk ring magnet for an M3 screw must be at least ${RING_MAGNET.diameter} mm.`);
