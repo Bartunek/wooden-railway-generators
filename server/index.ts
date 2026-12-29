@@ -1,4 +1,5 @@
 /** Starts the local server: `npm run server`. PORT, TRAIN_CACHE and SOLIDCRAFT_CLI can be set in the environment. */
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { BuildService } from "./builds.ts";
 import { createApi } from "./http.ts";
@@ -24,6 +25,6 @@ process.on("SIGTERM", stop);
 process.on("exit", () => service.close());
 
 server.listen(port, "127.0.0.1", () => {
-  console.log(`Train generator server: http://127.0.0.1:${port}`);
+  console.log(`Train generator server: http://127.0.0.1:${(server.address() as AddressInfo).port}`);
   service.start().then(() => service.solidcraft()).then(({ version }) => console.log(`SolidCraft ${version} is ready.`), (e: Error) => console.warn(e.message));
 });

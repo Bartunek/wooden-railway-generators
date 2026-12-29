@@ -27,6 +27,8 @@ export class FolderCache {
     return join(this.#root, id);
   }
 
+  #temporary = (): string => join(this.#root, `tmp-${process.pid}-${randomBytes(6).toString("hex")}`);
+
   /** The folder of a finished entry, marked as used now. */
   async find(id: string): Promise<string | null> {
     const folder = this.path(id);
@@ -39,7 +41,7 @@ export class FolderCache {
   /** Lets `fill` write into a new folder and keeps it when that succeeds. */
   async add(id: string, fill: (folder: string) => Promise<void>): Promise<string> {
     const folder = this.path(id);
-    const draft = join(this.#root, `tmp-${process.pid}-${randomBytes(6).toString("hex")}`);
+    const draft = this.#temporary();
     await mkdir(draft, { recursive: true });
     try {
       await fill(draft);
@@ -48,11 +50,11 @@ export class FolderCache {
           await rename(draft, folder);
           break;
         } catch (e) {
-          // Someone else finished the same entry first.
+          // Another server with the same cache finished this entry first. Entries appear whole, so it is as good as ours.
           if (existsSync(folder)) break;
-          // On Windows a virus scanner can hold a new file for a moment.
-          if (attempt === 8) throw e;
-          await sleep(25 * attempt);
+          // Windows refuses while anything holds a file or the folder open, such as a virus scanner or the other server's clean-up.
+          if (attempt === 14) throw e;
+          await sleep(20 * attempt);
         }
     } finally {
       await rm(draft, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
@@ -80,7 +82,10 @@ export class FolderCache {
       // Leftovers of a server that was stopped in the middle of a build.
       const abandoned = e.name.startsWith("tmp-") && old;
       if (!abandoned && (total <= this.#limit || !old || e.name.startsWith("tmp-"))) continue;
-      await rm(e.folder, { recursive: true, force: true }).catch(() => {});
+      // Renamed first, so that nobody finds an entry with half of its files gone.
+      const doomed = abandoned ? e.folder : this.#temporary();
+      if (!abandoned && !(await rename(e.folder, doomed).then(() => true, () => false))) continue;
+      await rm(doomed, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
       total -= e.size;
     }
   }
