@@ -202,7 +202,9 @@ export async function check(spec: TrainSpec, save?: string): Promise<Checked> {
       const solid = bodies.find((b) => b.name === part.body);
       expect(mesh.triangles > 0 && mesh.badEdges === 0, `${part.body}: the STL has ${mesh.badEdges} bad edges in ${mesh.triangles} triangles`);
       expect(solid !== undefined && near(mesh.volume / solid.volume, 1, 0.02), `${part.body}: the STL holds ${show(mesh.volume)} mm3, the solid ${show(solid?.volume ?? 0)}`);
-      expect(near(mesh.minZ, 0, 0.001) && mesh.bedArea > 3, `${part.body}: only ${show(mesh.bedArea)} mm2 lies on the bed`);
+      // Where a smooth skin was cut, its edge follows the cut to within a few thousandths of a millimetre.
+      expect(near(mesh.minZ, 0, 0.005), `${part.body}: reaches ${mesh.minZ} mm below the bed`);
+      expect(mesh.bedArea > 3, `${part.body}: only ${show(mesh.bedArea)} mm2 lies on the bed`);
     }
     return { plan, bodies, problems, ms };
   } finally {

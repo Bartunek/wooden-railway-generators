@@ -406,7 +406,7 @@ const list: Archetype[] = [
     defaults: { ...LOCO, height: 47 },
     least: { height: 33 },
     params: {
-      noseLength: mm("Nose length", "Shape", [0, 8, 30], "Length of the low nose in front of the cab."),
+      noseLength: mm("Nose length", "Shape", [0, 8, 30], "Length of the low nose in front of the cab. Below 1.5 it is left out."),
       noseHeight: mm("Nose height", "Shape", [4, 11, 26], "Height of the nose above the deck."),
       windscreenAngle: windscreenAngle(75),
       cabLength: mm("Cab length", "Cab", [12, 20, 50], "Length of a cab, behind the nose."),
@@ -458,7 +458,7 @@ const list: Archetype[] = [
       windowCount: count("Side windows", "Windows", [0, 3, 6], "Windows between the cabs."),
       stripe: flag("Side stripe", "Details", true, "A raised stripe in the trim colour."),
     },
-    colors: { body: colour("Body", "painted", "#2b6cb0"), roof: colour("Roof", "painted", "#c9d1d6"), trim: colour("Stripe", "painted", "#f4efe2"), pantograph: colour("Pantograph", "metal", "#7d858c"), windows: windowsColour },
+    colors: { body: colour("Body", "painted", "#2b6cb0"), roof: colour("Roof", "painted", "#c9d1d6"), trim: colour("Stripe and lamps", "painted", "#f4efe2"), pantograph: colour("Pantograph", "metal", "#7d858c"), windows: windowsColour },
     tops: (p, o) => [
       { z: p.height, param: "height" },
       ...(Number(o.pantographs) > 0
@@ -488,7 +488,7 @@ const list: Archetype[] = [
     params: {
       noseLength: mm("Nose length", "Shape", [8, 26, 60], "Length of the sloping nose."),
       noseAngle: deg("Nose angle", "Shape", [10, 30, 75], "Slope of the nose from the horizontal. Smaller looks faster."),
-      tailLength: mm("Tail length", "Shape", [0, 10, 40], "Length of the tapered tail."),
+      tailLength: mm("Tail length", "Shape", [0, 10, 40], "Length of the tapered tail. Below 2 it is left out."),
       roofRadius: roofRadius(24),
       windowHeight: windowHeight(6),
       finHeight: mm("Roof fin height", "Roof", [0, 2, 8], "Height of the fin along the roof. 0 leaves it out."),
@@ -579,7 +579,7 @@ const list: Archetype[] = [
     defaults: { ...WAGON, height: 37 },
     params: {
       stakeDiameter: mm("Stake diameter", "Stakes", [2.5, 4, 8], "Diameter of the side stakes, which reach up to the height."),
-      loadHeight: { ...loadHeight(14, "Height of the load above the deck."), min: 3, max: 30 },
+      loadHeight: { ...loadHeight(14, "Height of the load above the deck boards."), min: 3, max: 30 },
       loadLength: mm("Load length", "Load", [15, 56, 150], "Length of the load."),
     },
     options: {

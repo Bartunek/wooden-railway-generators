@@ -57,7 +57,7 @@ export function heap(b: Builder, body: string, h: Heap): void {
 }
 
 function lumpSize(b: Builder, h: Heap): number {
-  b.derive("lumpSize", `min(${h.kind === "coal" ? "2.8 mm" : "2.7 mm"}, 0.19 * min(heapLong, heapWide), 0.5 * (${h.edge} - (${h.floor})))`, "Size of a lump");
+  b.derive("lumpSize", `min(${h.kind === "coal" ? "2.8 mm" : "2.7 mm"}, 0.19 * min(heapLong, heapWide), 0.5 * (${h.edge} - (${h.floor})), 0.27 * (${h.top} - (${h.floor})))`, "Size of a lump");
   return b.v("lumpSize");
 }
 
