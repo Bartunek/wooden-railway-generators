@@ -25,7 +25,10 @@ export function findAxis({ positions, normals, indices }: BodyMesh): Turned | nu
   for (const axis of [0, 1, 2] as const) {
     const [u, v] = [(axis + 1) % 3, (axis + 2) % 3] as [number, number];
     // For each facet: its middle and normal seen along the axis, and its area. Faces square to the axis say nothing.
+    // All large facets and an even sample of the small ones, which then count for more.
     const facets: { p: P2; n: P2; size: number }[] = [];
+    const count = indices.length / 3;
+    const step = Math.max(1, Math.floor(count / 5000));
     let total = 0;
     for (let t = 0; t < indices.length; t += 3) {
       const [a, b, c] = [3 * indices[t]!, 3 * indices[t + 1]!, 3 * indices[t + 2]!];
@@ -35,7 +38,10 @@ export function findAxis({ positions, normals, indices }: BodyMesh): Turned | nu
       // The corner has an exact normal, the middle only an average.
       const n: P2 = [normals[a + u]!, normals[a + v]!];
       total += size;
-      if (Math.hypot(...n) > 0.05) facets.push({ p: [positions[a + u]!, positions[a + v]!], n, size });
+      const large = size > 0.05;
+      // Multiplying by a prime mixes the order, because neighbours in the list are neighbours on the surface.
+      if (!large && ((t / 3) * 7919) % step !== 0) continue;
+      if (Math.hypot(...n) > 0.05) facets.push({ p: [positions[a + u]!, positions[a + v]!], n, size: large ? size : size * step });
     }
     const around = facets.reduce((s, f) => s + f.size, 0);
     if (around < 0.1 * total) continue;
@@ -52,7 +58,9 @@ export function findAxis({ positions, normals, indices }: BodyMesh): Turned | nu
       }
       const d = aa * bb - ab * ab;
       if (Math.abs(d) < 1e-9 * (aa + bb) ** 2) break;
+      const before = centre;
       centre = [(ar * bb - br * ab) / d, (br * aa - ar * ab) / d];
+      if (Math.hypot(centre[0] - before[0], centre[1] - before[1]) < 1e-5) break;
     }
     const share = facets.filter((f) => Math.abs(miss(f, centre)) < ROUND).reduce((s, f) => s + f.size, 0) / around;
     if (!best || share > best.share) {
@@ -104,16 +112,17 @@ export const cncLathe: Exporter = {
   target: "cnc-lathe", label: "Lathe profiles (DXF and SVG)", category: "cnc", extension: "zip", options: [],
   description: "Half profiles with a centre line for wheels and all other round parts, with a table of diameters.",
   run: async ({ design, signal }) => {
-    const meshes = await fineMeshes(design, signal);
+    // Diameters are read off the mesh, so it is finer here.
+    const meshes = await fineMeshes(design, signal, 0.0015);
     const files: ZipEntry[] = [];
     const tables: string[][] = [];
     const warnings: string[] = [];
-    const parts = design.plan.parts.filter((p: PartInfo) => p.printable || p.role === "axle" || p.role === "wheel");
+    const parts = design.plan.parts.filter((p: PartInfo) => p.role !== "chassis" && (p.printable || p.role === "axle" || p.role === "wheel"));
     for (const part of parts) {
       await breathe();
       const mesh = meshes.get(part.body)!;
       const turned = findAxis(mesh);
-      if (!turned || (turned.share < 0.7 && part.role !== "wheel")) continue;
+      if (!turned || (turned.share < 0.6 && part.role !== "wheel")) continue;
       if (part.role === "wheel") {
         // Spokes hide the axis from the search, but the bore is known.
         const bore = part.functionalZones.find((z) => z.kind === "wheel-bore");

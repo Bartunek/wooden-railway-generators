@@ -1,7 +1,6 @@
 /** Turns specs into models: the cache, shared and cancellable builds, the fast warm route and the slow certain one. */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -254,10 +253,6 @@ export class BuildService {
       }));
     }
     return { spec, plan, sc: join(folder, "design.sc"), bodies: JSON.parse(await readFile(join(folder, "bodies.json"), "utf8")) as BodyMeasure[] };
-  }
-
-  get cacheReady(): boolean {
-    return existsSync(this.#options.cacheDir);
   }
 }
 

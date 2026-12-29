@@ -58,9 +58,9 @@ export function widen(paths: Path[], by: number): Path[] {
 }
 
 /** The meshes of all bodies of a design, fine enough for outlines. */
-export const fineMeshes = (design: Design, signal: AbortSignal | undefined): Promise<Map<string, BodyMesh>> => withFolder(async (folder) => {
+export const fineMeshes = (design: Design, signal: AbortSignal | undefined, chord = FINE): Promise<Map<string, BodyMesh>> => withFolder(async (folder) => {
   const path = join(folder, "mesh.glb");
-  await rebuild(design.sc, {}, { after: [{ command: "file.export", params: { path, format: "glb", chord: FINE, hierarchy: false } }], ...cancel(signal) });
+  await rebuild(design.sc, {}, { after: [{ command: "file.export", params: { path, format: "glb", chord, hierarchy: false } }], ...cancel(signal) });
   return new Map(readGlb(await readFile(path)).map((m) => [m.name, m]));
 });
 

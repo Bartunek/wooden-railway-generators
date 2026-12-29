@@ -62,6 +62,13 @@ def set_units(scene):
                         space.clip_end = 10000
 
 
+def hide_start_cube():
+    """Blender's untouched start cube would sit inside the vehicle. It is hidden, not deleted."""
+    cube = bpy.data.objects.get("Cube")
+    if cube is not None and cube.type == "MESH" and len(cube.data.vertices) == 8 and cube.location.length < 1e-6 and max(cube.dimensions) <= 2.0001:
+        cube.hide_viewport = cube.hide_render = True
+
+
 def new_collection(name, parent):
     collection = bpy.data.collections.new(name)
     parent.children.link(collection)
@@ -76,6 +83,8 @@ def move_to(obj, collection):
 
 def import_meshes(path):
     """Loads the GLB and returns {body name: object} with meshes in mm, in vehicle coordinates."""
+    # The importer converts metres with the scene's unit scale, so start from a known one.
+    bpy.context.scene.unit_settings.scale_length = 1.0
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=path)
     added = [o for o in bpy.data.objects if o not in before]
@@ -173,11 +182,12 @@ def build(folder):
     with open(os.path.join(folder, "train.json"), encoding="utf-8") as file:
         train = json.load(file)
     scene = bpy.context.scene
-    set_units(scene)
     if bpy.context.object is not None and bpy.context.object.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
 
     bodies = import_meshes(os.path.join(folder, "model.glb"))
+    set_units(scene)
+    hide_start_cube()
     top = new_collection(train["name"], scene.collection)
     root = bpy.data.objects.new(train["name"], None)
     root.empty_display_type = "ARROWS"

@@ -94,8 +94,12 @@ export function readGlb(file: Buffer): BodyMesh[] {
 const SMOOTH = Math.cos((4 * Math.PI) / 180);
 const GRID = 1e4; // 0.0001 mm
 
+const welded = new WeakMap<Float32Array, { ids: Uint32Array; count: number }>();
+
 /** Gives equal numbers to vertices at the same place. */
 export function weld(positions: Float32Array): { ids: Uint32Array; count: number } {
+  const known = welded.get(positions);
+  if (known) return known;
   const seen = new Map<string, number>();
   const ids = new Uint32Array(positions.length / 3);
   for (let i = 0; i < ids.length; i++) {
@@ -104,7 +108,9 @@ export function weld(positions: Float32Array): { ids: Uint32Array; count: number
     if (id === undefined) seen.set(key, (id = seen.size));
     ids[i] = id;
   }
-  return { ids, count: seen.size };
+  const result = { ids, count: seen.size };
+  welded.set(positions, result);
+  return result;
 }
 
 /**

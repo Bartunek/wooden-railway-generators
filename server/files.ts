@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 /** Entries used this recently are never removed: a browser may still be loading them. */
 const GRACE_MS = 10 * 60_000;
@@ -42,10 +43,17 @@ export class FolderCache {
     await mkdir(draft, { recursive: true });
     try {
       await fill(draft);
-      await rename(draft, folder).catch(async (e: unknown) => {
-        // Someone else finished the same entry first.
-        if (!existsSync(folder)) throw e;
-      });
+      for (let attempt = 1; ; attempt++)
+        try {
+          await rename(draft, folder);
+          break;
+        } catch (e) {
+          // Someone else finished the same entry first.
+          if (existsSync(folder)) break;
+          // On Windows a virus scanner can hold a new file for a moment.
+          if (attempt === 8) throw e;
+          await sleep(25 * attempt);
+        }
     } finally {
       await rm(draft, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
     }

@@ -22,7 +22,7 @@ interface View {
 const VIEWS: View[] = [
   { name: "side", x: [1, 0, 0], y: [0, 0, 1], yaw: 0, pitch: 0 },
   { name: "top", x: [1, 0, 0], y: [0, 1, 0], yaw: 0, pitch: Math.PI / 2 },
-  { name: "front", x: [0, 1, 0], y: [0, 0, 1], yaw: Math.PI / 2, pitch: 0 },
+  { name: "front", x: [0, 1, 0], y: [0, 0, 1], yaw: -Math.PI / 2, pitch: 0 },
 ];
 
 export const cncProfiles: Exporter = {

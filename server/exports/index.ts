@@ -90,7 +90,12 @@ export async function exportTrain(service: BuildService, consist: ConsistSpec, t
     else kinds.set(key, { spec, places: [i + 1] });
   });
   const list = [...kinds.values()];
-  const files = await Promise.all(list.map(({ spec }) => run(service, spec, exporter, options, signal)));
+  const files: ExportFile[] = [];
+  // A few at a time: a long train would otherwise fill the memory with meshes.
+  const waiting = [...list.entries()];
+  await Promise.all([0, 1, 2].map(async () => {
+    for (let next; (next = waiting.shift()); ) files[next[0]] = await run(service, next[1].spec, exporter, options, signal);
+  }));
   const names = files.map((file, i) => `${String(i + 1).padStart(2, "0")}-${file.name}`);
   const warnings = files.flatMap((file, i) => file.warnings.map((w) => `${list[i]!.spec.name}: ${w}`));
   const readme = [

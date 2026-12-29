@@ -26,8 +26,9 @@ export interface HttpOptions {
 export function createApi(options: HttpOptions): Server {
   const server = createServer((request, response) => {
     handle(options, request, response).catch((error: unknown) => {
-      const { status, code, message, details } = toApiError(error);
+      // Nobody is there to read the answer any more.
       if (response.destroyed) return;
+      const { status, code, message, details } = toApiError(error);
       if (response.headersSent) return void response.destroy();
       send(response, status, { error: { code, message, ...(details === undefined ? {} : { details }) } });
     });
