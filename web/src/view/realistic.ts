@@ -155,7 +155,16 @@ export class RealisticScene {
     if (!room) {
       const sky = environment(MOODS[name]);
       const pmrem = new THREE.PMREMGenerator(this.#renderer);
-      room = { sky, blurred: pmrem.fromEquirectangular(sky) };
+      let blurred = pmrem.fromEquirectangular(sky);
+      // three.js blurs with 256 samples, which leaves blotches on brass. The first pass made the shader; run it finer.
+      const fine = (pmrem as unknown as { _ggxMaterial?: THREE.ShaderMaterial | null })._ggxMaterial;
+      if (fine?.fragmentShader.includes("GGX_SAMPLES 256u")) {
+        fine.fragmentShader = fine.fragmentShader.replace("GGX_SAMPLES 256u", "GGX_SAMPLES 2048u");
+        fine.needsUpdate = true;
+        blurred.dispose();
+        blurred = pmrem.fromEquirectangular(sky);
+      }
+      room = { sky, blurred };
       pmrem.dispose();
       this.#rooms.set(name, room);
     }

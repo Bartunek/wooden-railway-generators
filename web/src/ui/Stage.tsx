@@ -67,6 +67,8 @@ export function Stage({ onThumbs }: { onThumbs(thumbs: Record<string, string>): 
   }, []);
 
   useEffect(() => {
+    // The old picture stays until there is something new to show.
+    if (shown.length === 0 && viewer.current?.input) return;
     viewer.current?.show({ ...view, vehicles: shown, selected: view.scope === "vehicle" ? 0 : selected, hidden: s.hidden, highlight: s.highlight, param: s.param });
   }, [s.history.present, s.models, view, s.hidden, s.highlight, s.param]);
 

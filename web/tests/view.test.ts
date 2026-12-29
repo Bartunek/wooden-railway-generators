@@ -56,6 +56,9 @@ describe("coupled train", () => {
       expect(free).toHaveLength(1);
     }
   });
+  it("has nothing to lay out before the first model is there", () => {
+    expect(layOut([], "small")).toEqual({ vehicles: [], track: [] });
+  });
   it("uses the fewest usual straights", () => {
     expect(fillStraights(100)).toEqual([108]);
     expect(fillStraights(300)).toEqual([216, 108]);

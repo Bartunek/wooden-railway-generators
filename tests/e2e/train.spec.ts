@@ -24,6 +24,17 @@ test("composes a train and shows it on every track", async ({ page }) => {
   expect(await names(page)).toHaveLength(4);
 });
 
+test("vehicles can be added faster than they are built", async ({ page }) => {
+  await page.goto("/");
+  await page.locator('[data-preset="hopper-colliery"]').click();
+  await page.locator('[data-add="tender-old-copper"]').click();
+  await page.locator('[data-add="gondola-barrel"]').click();
+  await page.getByRole("button", { name: "Small curve" }).click();
+  await ready(page);
+  await expect(page.locator(".wagon-button img")).toHaveCount(3);
+  await expectPicture(page);
+});
+
 test("warns about vehicles that do not couple, and fixes it", async ({ page }) => {
   await open(page);
   await page.locator('[data-add="boxcar-orchard"]').click();

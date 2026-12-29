@@ -154,7 +154,8 @@ h3 { font: 650 15px/1.25 var(--sign); }
 @keyframes pulse { from { opacity: 0.25; } }
 .status-bad { display: flex; gap: 7px; align-items: center; border: 1px solid var(--bad); background: var(--bad-bg); color: #7c1d13; border-radius: var(--radius); padding: 6px 11px; font-weight: 550; }
 .stage-empty, .stage-error { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; gap: 12px; pointer-events: none; color: var(--soft); }
-.stage-empty { background: var(--sheet); }
+.stage-empty { background: #fbfcf9e8; animation: appear 0.2s 0.35s backwards; }
+@keyframes appear { from { opacity: 0; } }
 .stage-error { inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(430px, 90%); padding: 20px 24px; background: var(--sheet); border: 1.5px solid var(--bad); pointer-events: auto; color: var(--text); }
 .stage-error div { display: flex; gap: 14px; align-items: center; }
 .rail { width: 180px; height: 10px; border-bottom: 3px solid var(--rule-strong); position: relative; }

@@ -10,7 +10,8 @@ export interface Silhouettes {
   normals: Float32Array;
 }
 
-const FLAT = Math.cos((0.05 * Math.PI) / 180);
+/** Sine of the angle between two triangles of the same flat face, with room for rounding. */
+const FLAT = 2e-4;
 /** Sharper than this is a true edge, which is drawn anyway. */
 const SHARP = Math.cos((30 * Math.PI) / 180);
 
@@ -64,7 +65,9 @@ export function findSilhouettes(positions: Float32Array, indices: Uint32Array): 
       }
       open.delete(key);
       const dot = face[t * 3]! * face[other * 3]! + face[t * 3 + 1]! * face[other * 3 + 1]! + face[t * 3 + 2]! * face[other * 3 + 2]!;
-      if (dot > FLAT || dot < SHARP) continue;
+      if (dot < SHARP) continue;
+      const [ax, ay, az, bx, by, bz] = [face[t * 3]!, face[t * 3 + 1]!, face[t * 3 + 2]!, face[other * 3]!, face[other * 3 + 1]!, face[other * 3 + 2]!];
+      if (Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx) < FLAT) continue;
       ends.push(at(i, 0), at(i, 1), at(i, 2), at(j, 0), at(j, 1), at(j, 2));
       normals.push(face[t * 3]!, face[t * 3 + 1]!, face[t * 3 + 2]!, face[other * 3]!, face[other * 3 + 1]!, face[other * 3 + 2]!);
     }

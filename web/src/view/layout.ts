@@ -107,6 +107,8 @@ export interface Layout {
 
 /** Everything on track, moved so that the middle of the train is at the origin. */
 export function layOut(specs: TrainSpec[], shape: TrackShape): Layout {
+  // While the first models are still being built.
+  if (specs.length === 0) return { vehicles: [], track: [] };
   const total = specs.reduce((sum, v) => sum + measure(v).totalLength, 0);
   const margin = 24;
   const R = shape === "straight" ? 0 : COMPAT[shape === "small" ? "curveSmallRadius" : "curveLargeRadius"].nominal;

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { evaluateConsist } from "../../../shared/hints.ts";
 import { MAX_VEHICLES } from "../../../shared/spec.ts";
 import * as app from "../state/app.ts";
@@ -11,6 +11,14 @@ import { cx, SEVERITY, VERDICT } from "./words.ts";
 export function Strip({ thumbs }: { thumbs: Record<string, string> }) {
   const { train, ids, selected } = app.useApp((s) => s.history.present);
   const from = useRef<number | null>(null);
+  const list = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const item = list.current!.children[selected] as HTMLElement;
+    // Not scrollIntoView: that would also move the page.
+    const [left, right] = [item.offsetLeft - list.current!.offsetLeft, item.offsetLeft - list.current!.offsetLeft + item.offsetWidth];
+    if (left < list.current!.scrollLeft) list.current!.scrollLeft = left - 20;
+    else if (right > list.current!.scrollLeft + list.current!.clientWidth) list.current!.scrollLeft = right - list.current!.clientWidth + 20;
+  }, [selected, ids]);
   const possible = train.vehicles.every((v) => check(v).issues.length === 0);
   const report = possible ? evaluateConsist(train) : null;
   const move = (to: number) => app.change((d) => doc.moveVehicle(d, d.selected, to));
@@ -21,7 +29,7 @@ export function Strip({ thumbs }: { thumbs: Record<string, string> }) {
   };
   return (
     <section className="strip" aria-label="Your train">
-      <ol>
+      <ol ref={list}>
         {train.vehicles.map((v, i) => {
           const verdict = VERDICT[check(v).verdict];
           const joint = i > 0 ? coupling(i - 1) : null;

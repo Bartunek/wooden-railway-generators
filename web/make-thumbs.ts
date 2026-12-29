@@ -13,7 +13,7 @@ const PORT = 5188;
 const root = join(import.meta.dirname, "..");
 const out = join(import.meta.dirname, "thumbs");
 await mkdir(out, { recursive: true });
-const server = spawn(process.execPath, ["server/index.ts"], { cwd: root, env: { ...process.env, PORT: String(PORT) }, stdio: "inherit" });
+const server = spawn(process.execPath, ["server/index.ts"], { cwd: root, env: { ...process.env, PORT: String(PORT), TRAIN_CACHE: join(root, ".cache/thumbs") }, stdio: "inherit" });
 const browser = await chromium.launch({ channel: "chromium", args: ["--enable-gpu", "--ignore-gpu-blocklist", ...(process.platform === "win32" ? ["--use-angle=d3d11"] : [])] });
 try {
   const url = `http://127.0.0.1:${PORT}/`;
