@@ -15,7 +15,7 @@ const severity = (id: string, params: Record<string, number> = {}, options: Spec
 /** Presets that are allowed to carry a warning, with the reason. */
 const JUSTIFIED: Record<string, string[]> = {
   // As long as bought 124 mm wagons. With two fixed axles that length needs the large curve, and the preset says so.
-  "flat-long-pipes": ["coupler-shift-small", "wheelbase-small"],
+  "flat-long-pipes": ["coupler-shift-small"],
 };
 
 describe("presets", () => {
@@ -89,8 +89,9 @@ describe("curves", () => {
   it("grades the wheelbase by the strict limit and by what real models do", () => {
     expect(severity("wheelbase-small", { wheelbase: 34 })).toBe("match");
     expect(severity("wheelbase-small", { wheelbase: 30 })).toBe("ok");
-    expect(severity("wheelbase-small", { wheelbase: 40 })).toBe("warn");
-    expect(severity("wheelbase-small", { wheelbase: 51, bodyLength: 80 })).toBe("warn");
+    expect(severity("wheelbase-small", { wheelbase: 40 })).toBe("ok");
+    expect(get(make({ wheelbase: 40 }), "wheelbase-small")).toMatchObject({ badge: "Advice", detail: expect.stringMatching(/BRIO locomotive has about 51.*tread at 3.5 mm or less/s) });
+    expect(severity("wheelbase-small", { wheelbase: 51, bodyLength: 80 })).toBe("ok");
     expect(severity("wheelbase-small", { wheelbase: 56, bodyLength: 90 })).toBe("bad");
     expect(severity("wheelbase-large", { wheelbase: 56, bodyLength: 90 })).toBe("ok");
     expect(severity("wheelbase-large", { wheelbase: 80, bodyLength: 110 })).toBe("bad");
@@ -98,6 +99,11 @@ describe("curves", () => {
   it("takes the tread into account", () => {
     expect(severity("wheelbase-small", { wheelbase: 38, wheelWidth: 3 })).toBe("ok");
     expect(severity("wheelbase-small", { wheelbase: 34, wheelWidth: 4 })).toBe("warn");
+  });
+  it("only advises a longer wheelbase while tread, edges and side play are kind to the groove", () => {
+    expect(get(make({ wheelbase: 40, wheelWidth: 4 }), "wheelbase-small")).toMatchObject({ severity: "warn", fix: { param: "wheelWidth", value: 3.5 } });
+    expect(get(make({ wheelbase: 40, wheelEdgeRadius: 0.2 }), "wheelbase-small")).toMatchObject({ severity: "warn", fix: { param: "wheelEdgeRadius", value: 0.8 } });
+    expect(get(make({ wheelbase: 40, chassisWidth: 20.3 }), "wheelbase-small")).toMatchObject({ severity: "warn", fix: { param: "chassisWidth", value: 20 } });
   });
   it("warns when the coupler swings out too far", () => {
     expect(severity("coupler-shift-small")).toBe("ok");
@@ -115,7 +121,51 @@ describe("curves", () => {
   });
 });
 
+describe("labels", () => {
+  const badge = (id: string, spec = make()) => get(spec, id)?.badge;
+  it("calls a value standard only if several good sources agree on a real size", () => {
+    for (const id of ["wheelDiameter", "wheelWidth", "hubWidth", "gauge", "chassisWidth"]) expect(badge(`standard:${id}`), id).toBe("Standard");
+    expect(badge("width")).toBe("Standard");
+    for (const id of ["wheelEdgeRadius", "couplerHeight", "couplerProtrusion", "underbodyHeight"]) expect(badge(`standard:${id}`), id).toBe("Best estimate");
+    expect(badge("wheelbase-small")).toBe("Fits tight curves");
+    expect(badge("angle:chimneyFlareAngle", createSpec("steam"))).toBe("Common angle");
+    expect(badge("angle:hopperAngle", createSpec("hopper", undefined, { params: { hopperAngle: 45 } }))).toBe("Common angle");
+    for (const id of ["standard:magnetDiameter", "steel-axle", "magnet-stock"]) expect(badge(id), id).toBe("Common size");
+    expect(badge("length", createSpec("steam"))).toBe("Typical length");
+  });
+  it("holds for every rule and every tick", () => {
+    for (const id of ARCHETYPE_IDS)
+      for (const { id: preset } of CATALOG[id].presets) {
+        const spec = specFromPreset(preset);
+        for (const h of evaluate(spec)) {
+          if (h.severity === "match" || h.severity === "near") expect(h.badge && h.kind, h.id).toBeTruthy();
+          if (h.kind === "standard") expect(["high", "medium"], h.id).toContain(h.confidence);
+          else expect(h.badge ?? "", h.id).not.toMatch(/standard/i);
+        }
+        for (const d of CATALOG[id].params)
+          for (const t of paramTicks(id, d.key, spec)) {
+            if (t.kind === "standard") expect(["high", "medium"]).toContain(t.confidence);
+            else expect(t.label, d.key).not.toMatch(/standard/i);
+          }
+      }
+  });
+  it("says something about the deck height, which has a tick", () => {
+    expect(get(make({ deckHeight: 22.6 }), "deck-height")).toMatchObject({ severity: "match", badge: "Best estimate" });
+    expect(get(make({ deckHeight: 22.8 }), "deck-height")).toMatchObject({ severity: "near", fix: { param: "deckHeight", value: 22.6 } });
+    expect(get(make({ deckHeight: 26, height: 48 }), "deck-height")?.severity).toBe("ok");
+  });
+});
+
 describe("couplers and safety", () => {
+  it("says that a vehicle without a coupler cannot join bought wagons", () => {
+    expect(get(make({}, { coupler: "none" }), "no-coupler")).toMatchObject({ severity: "warn", title: expect.stringMatching(/cannot couple/i) });
+    expect(get(make(), "no-coupler")).toBeUndefined();
+  });
+  it("gives the whole range of the sources, from one zero level", () => {
+    const detail = get(make(), "standard:couplerHeight")!.detail;
+    expect(detail).toMatch(/12.5 to 19 mm above the groove floor/);
+    for (const h of evaluate(make())) expect(h.detail, h.id).not.toMatch(/above the track/);
+  });
   it("shows how uncertain the magnet height is", () => {
     const hint = get(make(), "standard:couplerHeight");
     expect(hint).toMatchObject({ severity: "match", confidence: "medium-low", value: 13 });
@@ -189,7 +239,7 @@ describe("ticks and snapping", () => {
 });
 
 it("paramSeverity returns the worst hint of a parameter", () => {
-  const hints = evaluate(make({ wheelbase: 40 }));
+  const hints = evaluate(make({ wheelbase: 40, wheelWidth: 4 }));
   expect(paramSeverity(hints, "wheelbase")).toBe<Severity>("warn");
   expect(paramSeverity(hints, "roofRadius")).toBeNull();
 });

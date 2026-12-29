@@ -4,14 +4,25 @@
  * Numbers about BRIO come from compat.ts. Thresholds that are this app's own judgement are named constants below.
  */
 import { CATALOG, MIN_WALL, type ArchetypeId, type ParamDef } from "./catalog.ts";
-import { COMPAT, DOCUMENTED_TRACKS, FACTS, MAGNET_STOCK, STRAIGHTS, aboveTrackTop, type CompatKey, type Confidence, type SourceId } from "./compat.ts";
+import { COMPAT, DOCUMENTED_TRACKS, FACTS, MAGNET_STOCK, STRAIGHTS, aboveTrackTop, type CompatKey, type Confidence, type Quantity, type SourceId } from "./compat.ts";
 import { coupledHalfGap, curveSweep, fluxIndex, grooveClearance, maxWheelbase, rampClearance } from "./geometry.ts";
 import { createSpec, validateSpec, type ConsistSpec, type TrainSpec } from "./spec.ts";
 
 export type Severity = "match" | "near" | "ok" | "warn" | "bad";
 
+/**
+ * What a usual value rests on. standard: several sources agree on a size of bought track or trains. estimate: few or
+ * weak sources. derived: worked out from track sizes. common: what people who build such trains use. convention: a
+ * drawing habit. Only a standard may be called one.
+ */
+export type HintKind = "standard" | "estimate" | "derived" | "common" | "convention";
+
 export interface Hint {
   id: string;
+  /** Always present with match and near. */
+  kind?: HintKind;
+  /** One or two words for a label next to the value. Present with match and near, and for advice on a value that is ok. */
+  badge?: string;
   param?: string;
   /** match: on a standard value. near: one snap away. ok: free choice or information. warn: works poorly. bad: will not fit. */
   severity: Severity;
@@ -30,6 +41,7 @@ export interface Tick {
   label: string;
   /** False for ticks that only inform, such as track lengths. */
   snap: boolean;
+  kind: HintKind;
   confidence: Confidence;
   sourceIds: SourceId[];
 }
@@ -44,6 +56,33 @@ const GROOVE_CLEARANCE_TOO_LITTLE = 0.1;
 /** A printed axle thicker than the wooden one that snapped in wTrak's child test, with margin. */
 const PRINTED_AXLE = 5;
 const ANGLES = [15, 30, 45, 60, 75, 90];
+/** Side play and edge rounding that let a longer wheelbase run in tight curves (research, section 8). */
+const SIDE_PLAY = 0.5;
+
+/**
+ * Magnet centres as the sources give them, all converted to heights above the groove floor
+ * (docs/research/brio-dimensions.md, section 5.1). COMPAT holds the narrower range that is worth trying.
+ */
+export const MAGNET_CENTRE_REPORTS: { value: number; sourceIds: SourceId[] }[] = [
+  { value: 12.5, sourceIds: ["traination"] },
+  { value: 13, sourceIds: ["brianherbert", "coolshop"] },
+  { value: 16, sourceIds: ["janhouwers"] },
+  { value: 19, sourceIds: ["papas"] },
+];
+const reported = MAGNET_CENTRE_REPORTS.map((r) => r.value);
+export const MAGNET_CENTRE_RANGE = { min: Math.min(...reported), max: Math.max(...reported) };
+
+/** How far a published size can be trusted. One lone source is not a standard. */
+function kindOf(key: CompatKey): HintKind {
+  const q: Quantity = COMPAT[key];
+  if (q.derived) return "derived";
+  return (q.confidence === "high" || q.confidence === "medium") && q.sources.length > 1 ? "standard" : "estimate";
+}
+const MATCH: Record<HintKind, string> = { standard: "Standard", estimate: "Best estimate", derived: "Worked out", common: "Common size", convention: "Common angle" };
+const NEAR: Record<HintKind, string> = { standard: "Nearly standard", estimate: "Near the estimate", derived: "Near the limit", common: "Near a common size", convention: "Near a common angle" };
+/** The label for a hint of this severity. */
+const label = (severity: Severity, kind: HintKind, words = MATCH[kind]): Pick<Hint, "kind" | "badge"> =>
+  severity === "match" ? { kind, badge: words } : severity === "near" ? { kind, badge: NEAR[kind] } : {};
 
 const EPS = 1e-6;
 const num = (v: number, digits = 1): string => String(Number(v.toFixed(digits)));
@@ -99,23 +138,25 @@ export function measure(spec: TrainSpec): Measures {
 // ---------------------------------------------------------------- ticks and snapping
 
 /** Parameters with one published standard value each. */
-const STANDARDS: Record<string, { quantity: CompatKey; why: string; max?: number }> = {
+const STANDARDS: Record<string, { quantity: CompatKey; why: string; max?: number; kind?: HintKind; note?: string }> = {
   wheelDiameter: { quantity: "wheelDiameter", why: "Wheels outside the common sizes change the axle height and may drag or sit oddly next to bought vehicles.", max: 26 },
   wheelWidth: { quantity: "wheelTreadWidth", why: "A wide tread binds in the groove, a narrow one wanders and wears it." },
   hubWidth: { quantity: "wheelHubWidth", why: "The hub controls the side play of the wheels." },
   wheelEdgeRadius: { quantity: "wheelEdgeRound", why: "Sharp tread edges catch the groove walls in curves." },
   gauge: { quantity: "wheelGauge", why: "The wheels no longer run in the middle of the grooves." },
   chassisWidth: { quantity: "undercarriageWidth", why: "Bought wheel sets expect about 20 mm between the wheels." },
-  underbodyHeight: { quantity: "undersideAboveGrooveFloor", why: "The chassis may scrape on track joints and ramps." },
-  magnetDiameter: { quantity: "magnetDiameter", why: "This is outside the magnet sizes seen in compatible builds." },
-  magnetThickness: { quantity: "magnetThickness", why: "This is outside the magnet sizes seen in compatible builds." },
-  couplerHeight: { quantity: "magnetCentreAboveGrooveFloor", why: "The magnet may miss the magnet of a bought vehicle." },
+  underbodyHeight: { quantity: "undersideAboveGrooveFloor", why: "The chassis may scrape on track joints and ramps.", note: "Measured under one genuine model." },
+  magnetDiameter: { quantity: "magnetDiameter", why: "This is outside the magnet sizes seen in compatible builds.", kind: "common" },
+  magnetThickness: { quantity: "magnetThickness", why: "This is outside the magnet sizes seen in compatible builds.", kind: "common" },
+  couplerHeight: { quantity: "magnetCentreAboveGrooveFloor", why: "The magnet may miss the magnet of a bought vehicle.",
+    note: `The least certain size of all: sources put it from ${MAGNET_CENTRE_RANGE.min} to ${MAGNET_CENTRE_RANGE.max} mm above the groove floor, and a photo supports 13. Measure one real wagon.` },
   couplerProtrusion: { quantity: "couplerProtrusion", why: "Short couplers let bodies touch in curves, long ones swing out." },
 };
-const COUPLER_PARAMS = new Set(["magnetDiameter", "magnetThickness", "couplerHeight", "couplerProtrusion"]);
+/** Without a coupler these mean nothing. */
+export const COUPLER_PARAMS: ReadonlySet<string> = new Set(["magnetDiameter", "magnetThickness", "magnetClearance", "couplerWall", "couplerHeight", "couplerProtrusion"]);
 
-const tick = (value: number, label: string, key: CompatKey, snaps = true): Tick =>
-  ({ value: clean(value), label, snap: snaps, confidence: COMPAT[key].confidence, sourceIds: COMPAT[key].sources });
+const tick = (value: number, text: string, key: CompatKey, snaps = true, kind = kindOf(key)): Tick =>
+  ({ value: clean(value), label: text, snap: snaps, kind, confidence: COMPAT[key].confidence, sourceIds: COMPAT[key].sources });
 
 /** How far the vehicle's highest point lies above its `height` parameter, if that parameter moves it. */
 function heightOffset(spec: TrainSpec): number {
@@ -134,10 +175,10 @@ export function paramTicks(archetype: ArchetypeId, key: string, spec: TrainSpec 
   let ticks: Tick[] = [];
   if (def.unit === "deg")
     ticks = ANGLES.map((a) => a === COMPAT.curveAngle.nominal
-      ? { ...tick(a, "45°, the track curve unit", "curveAngle") }
-      : { value: a, label: `${a}°`, snap: true, confidence: "none", sourceIds: [] });
+      ? { ...tick(a, "45°, the track curve unit", "curveAngle", true, "convention") }
+      : { value: a, label: `${a}°`, snap: true, kind: "convention", confidence: "none", sourceIds: [] });
   else if (key === "axleDiameter")
-    ticks = spec.options.assembly === "printed-axle" ? [] : [tick(COMPAT.axleDiameterMetal.nominal, "3 mm rod, usual DIY size", "axleDiameterMetal"), tick(COMPAT.axleDiameterBrio.nominal, "BRIO's own axles", "axleDiameterBrio")];
+    ticks = spec.options.assembly === "printed-axle" ? [] : [tick(COMPAT.axleDiameterMetal.nominal, "3 mm rod, usual DIY size", "axleDiameterMetal", true, "common"), tick(COMPAT.axleDiameterBrio.nominal, "BRIO's own axles", "axleDiameterBrio", true, "common")];
   else if (key === "bodyWidth")
     ticks = [tick(COMPAT.bodyWidthWagon.nominal, "Bought wagons", "bodyWidthWagon"), tick(COMPAT.bodyWidthLoco.nominal, "Bought locomotives", "bodyWidthLoco")];
   else if (key === "height") {
@@ -149,10 +190,10 @@ export function paramTicks(archetype: ArchetypeId, key: string, spec: TrainSpec 
   } else if (key === "deckHeight") ticks = [tick(COMPAT.deckTopAboveGrooveFloor.nominal, "Deck of a bought locomotive", "deckTopAboveGrooveFloor")];
   else if (key === "bodyLength") {
     const couplers = 2 * protrusion(spec);
-    const lengths = loco ? [tick(COMPAT.lengthLoco.nominal - couplers, "Typical locomotive", "lengthLoco")]
-      : [tick(COMPAT.lengthWagonShort.nominal - couplers, "Typical short wagon", "lengthWagonShort"), tick(COMPAT.lengthWagonLong.nominal - couplers, "Typical long wagon", "lengthWagonLong")];
+    const lengths = loco ? [tick(COMPAT.lengthLoco.nominal - couplers, "Typical locomotive", "lengthLoco", true, "common")]
+      : [tick(COMPAT.lengthWagonShort.nominal - couplers, "Typical short wagon", "lengthWagonShort", true, "common"), tick(COMPAT.lengthWagonLong.nominal - couplers, "Typical long wagon", "lengthWagonLong", true, "common")];
     const track = [...STRAIGHTS.common, ...STRAIGHTS.rare].map((t): Tick =>
-      ({ value: clean(t - couplers), label: `As long as track ${STRAIGHTS.names[t]} (${t}), for information`, snap: false, confidence: STRAIGHTS.confidence, sourceIds: STRAIGHTS.sources }));
+      ({ value: clean(t - couplers), label: `As long as track ${STRAIGHTS.names[t]} (${t}), for information`, snap: false, kind: "common", confidence: STRAIGHTS.confidence, sourceIds: STRAIGHTS.sources }));
     ticks = [...lengths, ...track];
   } else if (key === "wheelbase")
     ticks = [
@@ -162,8 +203,8 @@ export function paramTicks(archetype: ArchetypeId, key: string, spec: TrainSpec 
       tick(COMPAT.wheelbaseStrictLargeCurve.nominal, "Limit for large curves", "wheelbaseStrictLargeCurve", false),
     ];
   else if (Object.hasOwn(STANDARDS, key)) {
-    const { quantity } = STANDARDS[key]!;
-    ticks = [tick(COMPAT[quantity].nominal, "Standard", quantity)];
+    const { quantity, kind = kindOf(quantity) } = STANDARDS[key]!;
+    ticks = [tick(COMPAT[quantity].nominal, MATCH[kind], quantity, true, kind)];
   }
   const inside = ticks.filter((t) => t.value >= def.min && t.value <= def.max).sort((a, b) => a.value - b.value || Number(b.snap) - Number(a.snap));
   return inside.filter((t, i) => i === 0 || !same(t.value, inside[i - 1]!.value));
@@ -214,22 +255,32 @@ export function evaluate(spec: TrainSpec): Hint[] {
 
   const coupled = spec.options.coupler !== "none";
 
-  // Published standard values
-  for (const [param, { quantity, why, max: usable }] of Object.entries(STANDARDS)) {
+  // Published values
+  for (const [param, { quantity, why, max: usable, kind = kindOf(quantity), note }] of Object.entries(STANDARDS)) {
     if (!coupled && COUPLER_PARAMS.has(param)) continue;
     const q = COMPAT[quantity];
     const value = p[param]!;
     const found = onTick(param);
     const outside = value < q.min - EPS || value > (usable ?? q.max) + EPS;
     const severity: Severity = found?.severity ?? (outside ? "warn" : "ok");
-    const label = paramDef(spec.archetype, param).label;
-    // Weakly sourced values must not be presented as a standard.
-    const known = q.confidence === "high" || q.confidence === "medium";
-    const title = { match: known ? `${label} is standard` : `${label} matches the best estimate`, near: `${label} is close to the ${known ? "standard" : "best estimate"}, ${num(q.nominal)}`, ok: `${label} is within the usual range`, warn: `${label} is unusual`, bad: "" }[severity];
+    const name = paramDef(spec.archetype, param).label;
+    const [is, of] = kind === "standard" ? ["is standard", "standard"] : kind === "common" ? ["is a common size", "common size"] : ["matches the best estimate", "best estimate"];
+    const title = { match: `${name} ${is}`, near: `${name} is close to the ${of}, ${num(q.nominal)}`, ok: `${name} is within the usual range`, warn: `${name} is unusual`, bad: "" }[severity];
     add({
-      id: `standard:${param}`, param, severity, title, value, target: q.nominal,
-      detail: `${num(value, 2)} mm; ${known ? "standard" : "best estimate"} ${num(q.nominal)}, seen ${num(q.min)} to ${num(q.max)}. ${severity === "warn" ? `${why} ` : ""}${q.note}`,
+      id: `standard:${param}`, param, severity, title, value, target: q.nominal, ...label(severity, kind),
+      detail: `${num(value, 2)} mm; ${of} ${num(q.nominal)}, usable ${num(q.min)} to ${num(q.max)}. ${severity === "warn" ? `${why} ` : ""}${note ?? q.note}`,
       ...(severity === "near" || severity === "warn" ? fix(param, q.nominal) : {}), ...from(quantity),
+    });
+  }
+  {
+    const found = onTick("deckHeight");
+    const severity: Severity = found?.severity ?? "ok";
+    const bought = COMPAT.deckTopAboveGrooveFloor.nominal;
+    add({
+      id: "deck-height", param: "deckHeight", severity, value: p.deckHeight, target: bought, ...label(severity, "estimate"),
+      title: severity === "match" ? "Deck as high as on a bought locomotive" : severity === "near" ? `Deck is close to that of a bought locomotive, ${num(bought)}` : "Deck height is a free choice",
+      detail: `${num(p.deckHeight, 2)} mm above the groove floor. The deck of one bought locomotive is at about ${num(bought)}, scaled from a photo. It does not affect the fit.`,
+      ...(severity === "near" ? fix("deckHeight", bought) : {}), ...from("deckTopAboveGrooveFloor"),
     });
   }
 
@@ -251,7 +302,7 @@ export function evaluate(spec: TrainSpec): Hint[] {
   });
   add({
     id: "axle-height", param: "wheelDiameter", severity: "ok", value: m.axleHeight, title: `Axles sit ${num(m.axleHeight, 2)} mm above the groove floor`,
-    detail: `That is ${num(aboveTrackTop(m.axleHeight), 2)} mm above the track top. The height always follows from the wheel diameter.`, ...from("axleCentreAboveGrooveFloor"),
+    detail: "The height always follows from the wheel diameter: it is half of it.", ...from("axleCentreAboveGrooveFloor"),
   });
 
   // Axles
@@ -274,14 +325,14 @@ export function evaluate(spec: TrainSpec): Hint[] {
       id: "steel-axle", param: "axleDiameter", severity: found?.severity ?? "ok", value: p.axleDiameter, target: found?.tick.value ?? COMPAT.axleDiameterMetal.nominal,
       title: found?.severity === "match" ? "Common axle size" : found ? `Axle is close to ${num(found.tick.value)} mm` : "Uncommon axle size",
       detail: `${num(p.axleDiameter, 2)} mm pin, at least ${num(m.axleLength)} mm long. 3 mm rod is the usual DIY choice; BRIO's own axles are 2 mm.`,
-      ...(found?.severity === "near" ? fix("axleDiameter", found.tick.value) : {}), ...from("axleDiameterMetal", "axleDiameterBrio"),
+      ...label(found?.severity ?? "ok", "common"), ...(found?.severity === "near" ? fix("axleDiameter", found.tick.value) : {}), ...from("axleDiameterMetal", "axleDiameterBrio"),
     });
   }
   const bore = COMPAT.runningBoreFor3mm;
   const [tight, ideal, loose] = [bore.min - 3, bore.nominal - 3, bore.max - 3];
   const boreFits = p.axleClearance >= tight - EPS && p.axleClearance <= loose + EPS;
   add({
-    id: "axle-bore", param: "axleClearance", severity: same(p.axleClearance, ideal) ? "match" : boreFits ? "ok" : "warn", value: p.axleClearance, target: clean(ideal),
+    id: "axle-bore", param: "axleClearance", severity: same(p.axleClearance, ideal) ? "match" : boreFits ? "ok" : "warn", ...label(same(p.axleClearance, ideal) ? "match" : "ok", "common", "Common fit"), value: p.axleClearance, target: clean(ideal),
     title: boreFits ? "Axles turn freely" : p.axleClearance < tight ? "Axles may stick" : "Axles may wobble",
     detail: `The bore is ${num(m.runningBore, 2)} mm for a ${num(p.axleDiameter, 2)} mm axle. Printed builds run a 3 mm axle in a 3.4 mm bore.`,
     ...(boreFits ? {} : fix("axleClearance", ideal)), ...from("runningBoreFor3mm"),
@@ -293,13 +344,22 @@ export function evaluate(spec: TrainSpec): Hint[] {
     const limit = maxWheelbase({ radius: R, grooveSpacing: COMPAT.grooveSpacing.nominal, grooveWidth: COMPAT.grooveWidth.nominal, grooveDepth: COMPAT.grooveDepth.nominal, treadWidth: p.wheelWidth, wheelDiameter: p.wheelDiameter });
     const real = COMPAT.wheelbase.max;
     const fits = p.wheelbase <= limit + EPS;
-    const severity: Severity = fits ? (curve.id === "small" && onTick("wheelbase")?.severity === "match" ? "match" : "ok") : p.wheelbase <= real + EPS ? "warn" : "bad";
+    // Up to what BRIO itself uses, real wheels get round although the strict calculation says no, if they are kind to the groove.
+    const inUse = p.wheelbase <= real + EPS;
+    const wide = p.wheelWidth > COMPAT.wheelTreadWidth.nominal + EPS;
+    const sharp = p.wheelEdgeRadius < COMPAT.wheelEdgeRound.min - EPS;
+    const stiff = m.sidePlay < SIDE_PLAY - EPS;
+    const kind = !wide && !sharp && !stiff;
+    const severity: Severity = fits ? (curve.id === "small" && onTick("wheelbase")?.severity === "match" ? "match" : "ok") : !inUse ? "bad" : kind ? "ok" : "warn";
+    const advice = `Keep the tread at ${num(COMPAT.wheelTreadWidth.nominal)} mm or less, round its edges and leave ${SIDE_PLAY} to 1 mm of side play (now ${num(p.wheelWidth, 2)}, ${num(p.wheelEdgeRadius, 2)} and ${num(m.sidePlay, 2)}).`;
     add({
       id: `wheelbase-${curve.id}`, param: "wheelbase", severity, value: p.wheelbase, target: Number.isFinite(limit) ? clean(limit) : p.wheelbase,
-      title: fits ? `Wheelbase fits ${curve.label}` : severity === "warn" ? `Wheelbase may bind in ${curve.label}` : `Wheelbase is too long for ${curve.label}`,
-      detail: (Number.isFinite(limit) ? `With this tread, geometry allows ${num(limit)} mm on a ${R} mm radius with 6 mm grooves; narrower grooves allow less.` : "The wheels never touch the groove walls on nominal track.")
-        + (severity === "warn" ? ` The calculation is stricter than reality: a BRIO locomotive has about ${real} mm. Keep the tread narrow, round its edges and leave side play (now ${num(m.sidePlay, 2)} mm).` : severity === "bad" ? ` The longest wheelbase seen on a real locomotive is about ${real} mm.` : ""),
-      ...(fits ? {} : fix("wheelbase", limit, "down")), ...from("wheelbaseStrictSmallCurve", "wheelbase"),
+      ...(severity === "match" ? { kind: "derived" as const, badge: "Fits tight curves" } : !fits && severity === "ok" ? { kind: "derived" as const, badge: "Advice" } : {}),
+      title: fits ? `Wheelbase fits ${curve.label}` : severity === "ok" ? `Wheelbase is in the range BRIO uses, but tight in ${curve.label}` : severity === "warn" ? `Wheelbase may bind in ${curve.label}` : `Wheelbase is too long for ${curve.label}`,
+      detail: (Number.isFinite(limit) ? `With this tread, strict geometry allows ${num(limit)} mm on a ${R} mm radius with 6 mm grooves; narrower grooves allow less.` : "The wheels never touch the groove walls on nominal track.")
+        + (fits ? "" : inUse ? ` Reality is kinder: a BRIO locomotive has about ${real} mm. ${advice}` : ` The longest wheelbase seen on a real locomotive is about ${real} mm.`),
+      ...(severity !== "warn" ? (severity === "bad" ? fix("wheelbase", limit, "down") : {}) : wide ? fix("wheelWidth", COMPAT.wheelTreadWidth.nominal) : sharp ? fix("wheelEdgeRadius", COMPAT.wheelEdgeRound.nominal) : fix("chassisWidth", p.gauge - p.hubWidth - SIDE_PLAY, "down")),
+      ...from("wheelbaseStrictSmallCurve", "wheelbase"),
     });
 
     const sweep = curveSweep({ radius: R, wheelbase: p.wheelbase, bodyLength: p.bodyLength, totalLength: m.totalLength, width: p.bodyWidth });
@@ -352,7 +412,7 @@ export function evaluate(spec: TrainSpec): Hint[] {
   const settles = lowered.fix && measure({ ...spec, params: { ...p, [lowered.fix.param]: lowered.fix.value } }).overallHeight <= top.nominal + EPS;
   const heightSeverity: Severity = same(over, 0) ? "match" : m.overallHeight > bridge.nominal + EPS ? "bad" : m.overallHeight > top.max + EPS ? "warn" : over > EPS ? "near" : "ok";
   add({
-    id: "height", param: m.highestParam, severity: heightSeverity, value: m.overallHeight, target: top.nominal,
+    id: "height", param: m.highestParam, severity: heightSeverity, ...label(heightSeverity, "standard", "As bought ones"), value: m.overallHeight, target: top.nominal,
     title: { match: "As tall as bought locomotives", near: "Slightly taller than bought locomotives", ok: "Fits under bridges and tunnels", warn: "May touch bridges and tunnels", bad: "Too tall for bridges" }[heightSeverity],
     detail: `The highest point is ${num(m.overallHeight)} mm above the groove floor. ${num(top.nominal)} is safe wherever BRIO battery locomotives go; a bridge leaves about ${num(bridge.nominal)}, in places only ${num(bridge.min)}.`,
     ...(settles ? lowered : {}), ...from("topAboveGrooveFloor", "bridgeAboveGrooveFloor"),
@@ -367,7 +427,7 @@ export function evaluate(spec: TrainSpec): Hint[] {
   const beside = COMPAT.doubleTrackSpacing.nominal;
   const widthSeverity: Severity = widthTick?.severity ?? (p.bodyWidth >= beside ? "bad" : p.bodyWidth > COMPAT[widthKey].max + EPS ? "warn" : "ok");
   add({
-    id: "width", param: "bodyWidth", severity: widthSeverity, value: p.bodyWidth, target: widthTick?.tick.value ?? COMPAT[widthKey].nominal,
+    id: "width", param: "bodyWidth", severity: widthSeverity, ...label(widthSeverity, "standard"), value: p.bodyWidth, target: widthTick?.tick.value ?? COMPAT[widthKey].nominal,
     title: { match: "Same width as bought vehicles", near: "Close to the width of bought vehicles", ok: "Width is fine", warn: "Wider than any bought vehicle", bad: "Too wide to pass another train" }[widthSeverity],
     detail: `Bought wagons are ${COMPAT.bodyWidthWagon.nominal} mm wide and locomotives ${COMPAT.bodyWidthLoco.nominal}. Keep it at ${COMPAT[widthKey].max} or less; double tracks are ${beside} mm apart. No tunnel width was found.`,
     ...(widthTick?.severity === "near" ? fix("bodyWidth", widthTick.tick.value) : widthSeverity === "warn" || widthSeverity === "bad" ? fix("bodyWidth", COMPAT[widthKey].nominal) : {}), ...from(widthKey, "doubleTrackSpacing"),
@@ -375,7 +435,7 @@ export function evaluate(spec: TrainSpec): Hint[] {
   const lengthTick = onTick("bodyLength");
   const seen = (key: CompatKey) => `${COMPAT[key].nominal} (${COMPAT[key].min} to ${COMPAT[key].max})`;
   add({
-    id: "length", param: "bodyLength", severity: lengthTick?.severity ?? "ok", value: m.totalLength,
+    id: "length", param: "bodyLength", severity: lengthTick?.severity ?? "ok", ...label(lengthTick?.severity ?? "ok", "common", "Typical length"), value: m.totalLength,
     title: lengthTick?.severity === "match" ? "As long as bought vehicles" : lengthTick ? "Close to the length of bought vehicles" : "Length is a free choice",
     detail: `${num(m.totalLength)} mm over the couplers. ${type.kind === "loco" ? `Bought locomotives are about ${seen("lengthLoco")}.` : `Bought wagons are about ${seen("lengthWagonShort")} or ${seen("lengthWagonLong")}.`}`,
     ...(lengthTick ? { target: clean(lengthTick.tick.value + 2 * protrusion(spec)) } : {}), ...(lengthTick?.severity === "near" ? fix("bodyLength", lengthTick.tick.value) : {}),
@@ -394,7 +454,7 @@ export function evaluate(spec: TrainSpec): Hint[] {
     const value = p[def.key]!;
     const curveUnit = found?.tick.value === COMPAT.curveAngle.nominal;
     add({
-      id: `angle:${def.key}`, param: def.key, severity: found?.severity ?? "ok", value, ...(found ? { target: found.tick.value } : {}),
+      id: `angle:${def.key}`, param: def.key, severity: found?.severity ?? "ok", ...label(found?.severity ?? "ok", "convention"), value, ...(found ? { target: found.tick.value } : {}),
       title: found?.severity === "match" ? (curveUnit ? "45°, like a curved track" : `Round angle, ${value}°`) : found ? `Close to ${found.tick.value}°` : "Free angle",
       detail: curveUnit ? "Track curves turn 45° each, eight to a circle. This angle is a matter of looks, not of fit." : "15° steps are a drawing convention, not a train standard. This angle does not affect the fit.",
       ...(found?.severity === "near" ? fix(def.key, found.tick.value) : {}), ...(curveUnit ? from("curveAngle") : { confidence: "none" as const, sourceIds: [] }),
@@ -406,7 +466,7 @@ export function evaluate(spec: TrainSpec): Hint[] {
     const { magnetDiameter: d, magnetThickness: t } = p;
     const stock = MAGNET_STOCK.some(([sd, st]) => same(sd, d) && same(st, t));
     add({
-      id: "magnet-stock", param: "magnetDiameter", severity: stock ? "match" : "ok", value: d, title: stock ? "Common magnet size" : "Less common magnet size",
+      id: "magnet-stock", param: "magnetDiameter", severity: stock ? "match" : "ok", ...label(stock ? "match" : "ok", "common"), value: d, title: stock ? "Common magnet size" : "Less common magnet size",
       detail: `${num(d)} x ${num(t)} mm. Sizes seen in builds: ${MAGNET_STOCK.map(([a, b]) => `${a} x ${b}`).join(", ")}.${spec.options.coupler === "magnet-screw" ? " Buy a ring magnet that is countersunk for an M3 screw." : ""}`, ...from("magnetDiameter"),
     });
     const thin = p.couplerWall < MIN_WALL - EPS;
@@ -428,6 +488,11 @@ export function evaluate(spec: TrainSpec): Hint[] {
       confidence: "high", sourceIds: ["us-6352463", "brianherbert"],
     });
   }
+  else
+    add({
+      id: "no-coupler", severity: "warn", value: 0, title: "Cannot couple to bought wagons",
+      detail: "This vehicle has no magnets, so it can only run alone or be pushed. Choose a coupler to join it to bought wagons.", confidence: "high", sourceIds: [],
+    });
   const cylinder = FACTS.smallPartsCylinder;
   const smallWheel = p.wheelDiameter < cylinder.diameter;
   if (smallWheel)
@@ -480,7 +545,7 @@ export function evaluateConsist(train: ConsistSpec): ConsistReport {
     const other = vehicles[off === i ? i + 1 : i]!.params.couplerHeight;
     const moved = { ...vehicles[off]!, params: { ...vehicles[off]!.params, couplerHeight: other } };
     hints.push({
-      id: `coupling-height:${i}`, vehicles: pair, param: "couplerHeight", severity, value: difference, target: 0,
+      id: `coupling-height:${i}`, vehicles: pair, param: "couplerHeight", severity, ...(severity === "match" ? { kind: "derived" as const, badge: "Same height" } : {}), value: difference, target: 0,
       title: severity === "match" ? `${names} couple at the same height` : severity === "ok" ? `${names} couple well enough` : severity === "warn" ? `${names} couple weakly` : `${names} miss each other's magnets`,
       detail: `The magnet centres differ by ${num(difference)} mm. Domed couplers tolerate some difference; how much is this app's estimate.`,
       ...((severity === "warn" || severity === "bad") && validateSpec(moved).ok ? { fix: { vehicle: off, param: "couplerHeight", value: other } } : {}),
