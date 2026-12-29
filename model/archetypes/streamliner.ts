@@ -106,7 +106,9 @@ function taper(b: Builder, key: string, main: Shape, o: { from: string; along: s
 
 function nose(b: Builder, main: Shape): void {
   b.derive("noseDrop", "noseLength * tan(noseAngle)", "How far the nose slopes down before its tip rounds off");
-  const { sections: skin, tip } = taper(b, "nose", main, { from: "noseRear", along: "noseLength", drop: "noseDrop", spots: [[0.45, 0.96, 0.3, 1], [0.8, 0.84, 0.74, 1], [0.94, 0.71, 0.96, 0.9], [1, 0.55, 1, 0.68]] });
+  // A hair of room for glue. Smooth surfaces that start on the same curve also take very long to compare.
+  b.derive("glueGap", "0.05 mm", "Room between the nose or tail and the body");
+  const { sections: skin, tip } = taper(b, "nose", main, { from: "(noseRear + glueGap)", along: "(noseLength - glueGap)", drop: "noseDrop", spots: [[0.45, 0.96, 0.3, 1], [0.8, 0.84, 0.74, 1], [0.94, 0.71, 0.96, 0.9], [1, 0.55, 1, 0.68]] });
   b.loft(NOSE, { body: NOSE }, skin);
 
   // The windscreen is cut from the same skin, so that it lies flush in the nose
@@ -127,17 +129,17 @@ function nose(b: Builder, main: Shape): void {
     b.part("Headlamp left", { label: "Headlamp", slot: "trim", role: "detail", copies: ["Headlamp right"], print: { at: [at.back, at.y, at.z], down: "-X", note: "Stands on its back, no supports." } });
   }
   dowelJoint(b, NOSE, CHASSIS, NOSE, ["noseRear + max(2.6 mm, 0.3 * noseLength)", 0, "deckHeight"]);
-  b.part(NOSE, { slot: "nose", role: "body", print: { at: ["noseRear", 0, "deckHeight + 0.4 * (screenFoot - deckHeight)"], down: "-X", note: "Stands on its flat rear end, tip up, no supports." } });
+  b.part(NOSE, { slot: "nose", role: "body", print: { at: ["noseRear + glueGap", 0, "deckHeight + 0.4 * (screenFoot - deckHeight)"], down: "-X", note: "Stands on its flat rear end, tip up, no supports." } });
 }
 
 function makeTail(b: Builder, main: Shape, round: boolean): void {
   b.derive("tailDrop", round ? "min(0.8 * tailLength, 0.5 * (height - deckHeight))" : "min(0.3 * tailLength, 0.2 * (height - deckHeight))", "How far the tail slopes down");
   const spots: Spot[] = round ? [[0.45, 0.965, 0.3, 1], [0.8, 0.88, 0.76, 1], [0.94, 0.78, 0.96, 0.94], [1, 0.66, 1, 0.8]] : [[0.5, 0.985, 0.4, 1], [1, 0.93, 1, 1]];
-  const { sections, tip } = taper(b, "tail", main, { from: "tailFront", along: "-tailLength", drop: "tailDrop", spots });
+  const { sections, tip } = taper(b, "tail", main, { from: "(tailFront - glueGap)", along: "(glueGap - tailLength)", drop: "tailDrop", spots });
   b.loft(TAIL, { body: TAIL }, sections);
   if (!round) b.round("Tail end", TAIL, `min(1 mm, 0.2 * tailLength, 0.4 * ${tip.shoulder})`, [["-bodyEnd", 0, tip.top]]);
   if (b.v("tailLength") >= 5) dowelJoint(b, TAIL, CHASSIS, TAIL, ["tailFront - 2.6 mm", 0, "deckHeight"]);
-  b.part(TAIL, { slot: "body", role: "body", print: { at: ["tailFront", 0, "deckHeight + 0.5 * (height - deckHeight)"], down: "X", note: "Stands on its flat front end, no supports." } });
+  b.part(TAIL, { slot: "body", role: "body", print: { at: ["tailFront - glueGap", 0, "deckHeight + 0.5 * (height - deckHeight)"], down: "X", note: "Stands on its flat front end, no supports." } });
 }
 
 /** A low fin along the roof, cut from one flat shape. */

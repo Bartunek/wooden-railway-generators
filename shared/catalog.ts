@@ -763,7 +763,8 @@ const list: Archetype[] = [
       const n = Number(o.windowCount);
       const needed = n * p.windowWidth + (n + 1) * 2 + (o.doors ? 2 * (p.doorWidth + 2) : 0);
       return [
-        bodyAboveDeck(p, 14), ...roofFits(p), wallsFit(p), windowsTall(p),
+        bodyAboveDeck(p, 14), ...roofFits(p), wallsFit(p),
+        problem(p.windowHeight > sideWall(p) - 6.2, "windowHeight", `The windows are too tall for the side wall (${sideWall(p).toFixed(1)} mm, and 6.2 mm must remain).`),
         problem(needed > p.bodyLength - 4, "windowCount", `Windows and doors need ${needed} mm, but only ${p.bodyLength - 4} mm are free.`),
       ];
     },

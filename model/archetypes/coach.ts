@@ -41,8 +41,9 @@ export function coach(b: Builder, spec: TrainSpec): void {
   if (o["clerestory"]) raisedRoof(b, ROOF, ["-0.4 * bodyLength", "0.4 * bodyLength"], "height + clerestoryHeight", "clerestoryHeight");
   if (doors) makeDoors(b);
 
-  dowelJoint(b, "Body front", CHASSIS, LOWER, ["bodyLength / 4", 0, "deckHeight"]);
-  dowelJoint(b, "Body rear", CHASSIS, LOWER, ["-bodyLength / 4", 0, "deckHeight"]);
+  b.derive("bodySocket", "min(dowelDepth, waist - deckHeight - 0.6 mm)", "Depth of the dowel sockets in the lower body, which can be low");
+  dowelJoint(b, "Body front", CHASSIS, LOWER, ["bodyLength / 4", 0, "deckHeight"], "bodySocket");
+  dowelJoint(b, "Body rear", CHASSIS, LOWER, ["-bodyLength / 4", 0, "deckHeight"], "bodySocket");
   b.part(LOWER, { slot: "body", role: "body", print: { at: [0, "chassisWidth / 4 + 1 mm", "deckHeight"], down: "-Z", note: "Stands on its floor, no supports." } });
   b.part(UPPER, { slot: "upper", role: "body", print: { at: [0, "wallSide - 0.7 mm", "waist"], down: "-Z", note: "Stands on its walls. The window tops are short bridges, no supports." } });
   b.part(ROOF, { slot: "roof", role: "body", print: { at: [0, 0, "eaves"], down: "-Z", note: "Lies on its flat underside, no supports." } });

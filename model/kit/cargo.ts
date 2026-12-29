@@ -75,8 +75,8 @@ function lumps(b: Builder, body: string, h: Heap): void {
   for (let i = 0; i < nx; i++)
     for (let j = 0; j < ny; j++) {
       const central = i === Math.floor(nx / 2) && j === Math.floor(ny / 2);
-      const u = central ? 0 : ((i + 0.5 + jitter * (random() - 0.5)) / nx - 0.5) * 1.62;
-      const v = central ? 0 : ((j + 0.5 + jitter * (random() - 0.5) + (i % 2 ? 0.2 : -0.2)) / ny - 0.5) * 1.56;
+      const u = central ? 0 : ((i + 0.5 + jitter * (random() - 0.5)) / nx - 0.5) * (coal ? 1.42 : 1.62);
+      const v = central ? 0 : ((j + 0.5 + jitter * (random() - 0.5) + (i % 2 ? 0.2 : -0.2)) / ny - 0.5) * (coal ? 1.32 : 1.56);
       const size = coal ? 0.85 + 0.4 * random() : 0.8 + 0.25 * random();
       const [us, vs, ss] = [u, v, size].map((s) => s.toFixed(3)) as [string, string, string];
       // Height of the heap here
