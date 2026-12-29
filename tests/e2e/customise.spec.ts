@@ -114,7 +114,7 @@ test("the magnet height is called a guess until it is measured", async ({ page }
   await expect(page.locator(".verdict")).toContainText("Magnet height is still a guess");
   await page.locator(".verdict").click();
   const box = page.getByRole("region", { name: "Measure the magnet height first" });
-  await expect(box).toContainText("12 to 16 mm");
+  await expect(box).toContainText("12.5 to 19 mm above the groove floor");
   await expect(box.getByRole("link").first()).toHaveAttribute("href", /^https/);
   await box.getByRole("textbox", { name: "Lower edge" }).fill("9");
   await box.getByRole("textbox", { name: "Upper edge" }).fill("8");

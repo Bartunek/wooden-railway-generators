@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { COMPAT, SOURCES, type Confidence, type SourceId } from "../../../shared/compat.ts";
 import { CATALOG } from "../../../shared/catalog.ts";
-import { evaluateConsist, measure, type ConsistHint, type Hint, type Severity } from "../../../shared/hints.ts";
+import { evaluateConsist, MAGNET_CENTRE_RANGE, measure, type ConsistHint, type Hint, type Severity } from "../../../shared/hints.ts";
 import type { ConsistSpec, TrainSpec } from "../../../shared/spec.ts";
 import * as app from "../state/app.ts";
 import * as doc from "../state/doc.ts";
 import { keepMeasured, measuredHeight } from "../state/measured.ts";
-import { check as checkSpec, readNumber, showNumber, verdictOf, type Check } from "../state/fit.ts";
+import { check as checkSpec, readNumber, showNumber, showSize, verdictOf, type Check } from "../state/fit.ts";
 import { Icon } from "./icons.tsx";
 import { IssueNote } from "./Param.tsx";
-import { CONFIDENCE, cx, SEVERITY, VERDICT } from "./words.ts";
+import { CONFIDENCE, cx, SEVERITY, toneOf, VERDICT } from "./words.ts";
 
 /** Shows a parameter in the customiser and puts the focus there. */
 export function goToParam(key: string): void {
@@ -45,10 +45,10 @@ function HintItem({ hint, spec }: { hint: Hint | ConsistHint; spec?: TrainSpec }
   const param = hint.param && spec ? CATALOG[spec.archetype].params.find((p) => p.key === hint.param) : undefined;
   const label = fix && "vehicle" in fix ? `Set vehicle ${fix.vehicle + 1} to ${showNumber(fix.value)}` : fix ? `Set ${CATALOG[spec!.archetype].params.find((p) => p.key === fix.param)?.label.toLowerCase()} to ${showNumber(fix.value)}` : "";
   return (
-    <li className={cx("hint", hint.severity)} data-hint={hint.id}>
+    <li className={cx("hint", toneOf(hint))} data-hint={hint.id}>
       <Icon name={SEVERITY[hint.severity].icon} />
       <div>
-        <h4>{hint.title}</h4>
+        <h4>{hint.title}{hint.badge && <span className={cx("badge", `is-${toneOf(hint)}`)}>{hint.badge}</span>}</h4>
         <p>{hint.detail}</p>
         <div className="hint-actions">
           {fix && <button type="button" className="fix" onClick={() => app.change((d) => doc.setParam(d, "vehicle" in fix ? fix.vehicle : d.selected, fix.param, fix.value))}>{label}</button>}
@@ -75,7 +75,7 @@ function MagnetHeight({ spec, train }: { spec: TrainSpec; train: ConsistSpec }) 
   return (
     <section className="measure" aria-labelledby="measure-title">
       <h3 id="measure-title"><Icon name="ruler" />{settled ? "Magnet height as you measured it" : "Measure the magnet height first"}</h3>
-      <p>{settled ? "You measured this on your own wagon." : "Nobody has published this size."} Sources give {showNumber(q.min)} to {showNumber(q.max)} mm, and this app starts at {showNumber(q.nominal)}. If it is wrong, your train may not couple with bought wagons. Now: <strong>{showNumber(spec.params.couplerHeight)} mm</strong>.</p>
+      <p>{settled ? "You measured this on your own wagon." : "Nobody has published this size."} Sources put it anywhere from {showNumber(MAGNET_CENTRE_RANGE.min)} to {showNumber(MAGNET_CENTRE_RANGE.max)} mm above the groove floor, which is where the wheels stand, like the table below. This app starts at {showNumber(q.nominal)}. If it is wrong, your train may not couple with bought wagons. Now: <strong>{showNumber(spec.params.couplerHeight)} mm</strong>.</p>
       <svg viewBox="0 0 300 104" role="img" aria-label="A bought wagon on a flat table. Measure from the table to the lower and the upper edge of the magnet.">
         <path className="table" d="M6 88h288" />
         <path className="wagon" d="M14 28h176v36H14zM34 64h150v6H34z" />
@@ -107,21 +107,27 @@ function MagnetHeight({ spec, train }: { spec: TrainSpec; train: ConsistSpec }) 
 const ORDER: { severity: Severity; title: string; open: boolean }[] = [
   { severity: "bad", title: "Will not fit", open: true },
   { severity: "warn", title: "Check these", open: true },
-  { severity: "near", title: "One step from standard", open: true },
-  { severity: "match", title: "On a standard value", open: false },
+  { severity: "near", title: "One step from a usual value", open: true },
+  { severity: "match", title: "On a usual value", open: false },
   { severity: "ok", title: "Good to know", open: false },
 ];
 
 function HintGroups({ hints, spec }: { hints: (Hint | ConsistHint)[]; spec?: TrainSpec }) {
-  return ORDER.map(({ severity, title, open }) => {
-    const list = hints.filter((h) => h.severity === severity);
+  const advice = hints.filter((h) => h.severity === "ok" && h.badge);
+  return <>{advice.length > 0 && (
+    <details className="hints" open>
+      <summary>Advice<span className="count">{advice.length}</span><Icon name="chevron" size={16} /></summary>
+      <ul>{advice.map((h) => <HintItem key={h.id} hint={h} {...(spec ? { spec } : {})} />)}</ul>
+    </details>
+  )}{ORDER.map(({ severity, title, open }) => {
+    const list = hints.filter((h) => h.severity === severity && !(h.severity === "ok" && h.badge));
     return list.length > 0 && (
       <details key={severity} className={cx("hints", severity)} open={open}>
         <summary>{title}<span className="count">{list.length}</span><Icon name="chevron" size={16} /></summary>
         <ul>{list.map((h) => <HintItem key={h.id} hint={h} {...(spec ? { spec } : {})} />)}</ul>
       </details>
     );
-  });
+  })}</>;
 }
 
 /** Until someone measures a real wagon, or moves the height away from that measurement. */
@@ -132,9 +138,12 @@ export function Verdict({ check, onOpen }: { check: Check; onOpen?: () => void }
   const count = (s: Severity) => check.hints.filter((h) => h.severity === s).length;
   const [bad, warn, near] = [count("bad"), count("warn"), count("near")];
   const text = check.verdict === "impossible" ? check.issues[0]!.message
-    : [bad && `${bad} ${bad === 1 ? "problem" : "problems"}`, warn && `${warn} to check`, near && `${near} close to standard`].filter(Boolean).join(", ") || "All sizes suit bought parts";
+    : [bad && `${bad} ${bad === 1 ? "problem" : "problems"}`, warn && `${warn} to check`, near && `${near} close to a usual value`].filter(Boolean).join(", ") || "All sizes suit bought parts";
+  // The one thing to know, if there is only one.
+  const only = check.hints.filter((h) => h.severity === "warn" || h.severity === "bad");
+  const alone = check.verdict !== "impossible" && only.length === 1 ? only[0]!.title : text;
   const guess = check.verdict !== "impossible" && magnetIsGuess(check.spec);
-  const inside = <><Icon name={icon} size={22} /><span><strong>{word}</strong><small>{text}{guess && ". Magnet height is still a guess"}</small></span></>;
+  const inside = <><Icon name={icon} size={22} /><span><strong>{word}</strong><small>{alone}{guess && ". Magnet height is still a guess"}</small></span></>;
   return onOpen ? <button type="button" className={cx("verdict", `is-${state}`)} data-verdict={check.verdict} onClick={onOpen}>{inside}<Icon name="right" size={16} /></button> : <div className={cx("verdict", `is-${state}`)} data-verdict={check.verdict}>{inside}</div>;
 }
 
@@ -153,10 +162,10 @@ export function FitPanel({ spec, train, check }: { spec: TrainSpec; train: Consi
       <MagnetHeight spec={spec} train={train} />
       {m && (
         <dl className="sizes">
-          <div><dt>Length</dt><dd>{showNumber(m.totalLength)}</dd></div>
-          <div><dt>Width</dt><dd>{showNumber(spec.params.bodyWidth)}</dd></div>
-          <div><dt>Height</dt><dd>{showNumber(m.overallHeight)}</dd></div>
-          <div><dt>Axle height</dt><dd>{showNumber(m.axleHeight)}</dd></div>
+          <div><dt>Length</dt><dd>{showSize(m.totalLength)}</dd></div>
+          <div><dt>Width</dt><dd>{showSize(spec.params.bodyWidth)}</dd></div>
+          <div><dt>Height</dt><dd>{showSize(m.overallHeight)}</dd></div>
+          <div><dt>Axle height</dt><dd>{showSize(m.axleHeight)}</dd></div>
         </dl>
       )}
       {m && <p className="quiet">In mm. Heights count from the bottom of the track groove, where the wheels run.</p>}

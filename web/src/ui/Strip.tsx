@@ -3,13 +3,15 @@ import { evaluateConsist } from "../../../shared/hints.ts";
 import { MAX_VEHICLES } from "../../../shared/spec.ts";
 import * as app from "../state/app.ts";
 import * as doc from "../state/doc.ts";
-import { check, showNumber, verdictOf } from "../state/fit.ts";
+import { check, showSize, verdictOf } from "../state/fit.ts";
+import { layOut } from "../view/layout.ts";
 import { Glyph } from "./Catalogue.tsx";
 import { Icon } from "./icons.tsx";
 import { cx, SEVERITY, VERDICT } from "./words.ts";
 
 export function Strip({ thumbs }: { thumbs: Record<string, string> }) {
   const { train, ids, selected } = app.useApp((s) => s.history.present);
+  const { scope, shape } = app.useApp((s) => s.view);
   const from = useRef<number | null>(null);
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -21,6 +23,8 @@ export function Strip({ thumbs }: { thumbs: Record<string, string> }) {
   }, [selected, ids]);
   const possible = train.vehicles.every((v) => check(v).issues.length === 0);
   const report = possible ? evaluateConsist(train) : null;
+  // In a curve the couplers meet at an angle, so the same train covers a little more track.
+  const curved = report && scope === "train" && shape !== "straight" ? layOut(train.vehicles, shape).length : null;
   const move = (to: number) => app.change((d) => doc.moveVehicle(d, d.selected, to));
   const coupling = (i: number) => {
     const hints = report?.hints.filter((h) => h.vehicles[0] === i) ?? [];
@@ -55,7 +59,7 @@ export function Strip({ thumbs }: { thumbs: Record<string, string> }) {
         <li><button type="button" className="add-vehicle" disabled={train.vehicles.length >= MAX_VEHICLES} onClick={() => { app.change((d) => doc.duplicateVehicle(d, d.selected)); app.setView({ scope: "train" }); }}><Icon name="copy" /><span>Duplicate</span></button></li>
       </ol>
       <div className="strip-tools">
-        <span className="train-length">{report ? `${showNumber(report.totalLength)} mm` : ""}<small>{train.vehicles.length} of {MAX_VEHICLES} vehicles</small></span>
+        <span className="train-length">{report ? `${showSize(curved ?? report.totalLength)} mm` : ""}{curved !== null && <small>of track in this curve</small>}<small>{train.vehicles.length} of {MAX_VEHICLES} vehicles</small></span>
         <div role="group" aria-label="Selected vehicle">
           <button type="button" className="icon-button" disabled={selected === 0} title="Move forward" aria-label="Move forward in the train" onClick={() => move(selected - 1)}><Icon name="left" /></button>
           <button type="button" className="icon-button" disabled={selected === train.vehicles.length - 1} title="Move back" aria-label="Move back in the train" onClick={() => move(selected + 1)}><Icon name="right" /></button>

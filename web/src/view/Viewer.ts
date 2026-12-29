@@ -78,7 +78,11 @@ export class Viewer {
     this.#abort.abort();
     this.#watch.disconnect();
     this.#average.dispose();
+    this.#thumbs?.average.dispose();
+    this.#thumbs?.target.dispose();
     this.renderer.dispose();
+    // Browsers allow only a few 3D views, and free them late.
+    this.renderer.forceContextLoss();
   }
 
   get aspect(): number {
@@ -457,7 +461,7 @@ export class Viewer {
       act[e.key]!();
       this.refresh();
     }, false);
-    c.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.#events.onLost(); }, { signal: this.#abort.signal });
+    c.addEventListener("webglcontextlost", (e) => { e.preventDefault(); if (!this.#abort.signal.aborted) this.#events.onLost(); }, { signal: this.#abort.signal });
   }
 
   #labelAt(x: number, y: number): Label | undefined {

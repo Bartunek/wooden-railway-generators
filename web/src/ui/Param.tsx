@@ -6,7 +6,8 @@ import * as app from "../state/app.ts";
 import * as doc from "../state/doc.ts";
 import { nearestValid, readNumber, showNumber } from "../state/fit.ts";
 import { Icon } from "./icons.tsx";
-import { cx, SEVERITY } from "./words.ts";
+import { whyUnused } from "../state/unused.ts";
+import { cx, SEVERITY, toneOf } from "./words.ts";
 
 const RANK: Severity[] = ["ok", "match", "near", "warn", "bad"];
 export const worst = (hints: Hint[]): Hint | null => hints.reduce<Hint | null>((a, h) => (a === null || RANK.indexOf(h.severity) > RANK.indexOf(a.severity) ? h : a), null);
@@ -35,7 +36,7 @@ export function IssueNote({ spec, issue, named = false }: { spec: TrainSpec; iss
   );
 }
 
-function NumberBox({ def, value, invalid, describedBy, onError }: { def: ParamDef; value: number; invalid: boolean; describedBy: string; onError(text: string | null): void }) {
+function NumberBox({ def, value, invalid, disabled, describedBy, onError }: { def: ParamDef; value: number; invalid: boolean; disabled: boolean; describedBy: string; onError(text: string | null): void }) {
   const [text, setText] = useState<string | null>(null);
   const skip = useRef(false);
   useEffect(() => { setText(null); onError(null); }, [value]);
@@ -51,7 +52,7 @@ function NumberBox({ def, value, invalid, describedBy, onError }: { def: ParamDe
   return (
     <span className={cx("number", invalid && "invalid")}>
       <input
-        type="text" inputMode="decimal" autoComplete="off" value={text ?? showNumber(value)} aria-label={`${def.label} in ${def.unit === "deg" ? "degrees" : "millimetres"}`} aria-invalid={invalid} aria-describedby={describedBy}
+        type="text" inputMode="decimal" autoComplete="off" disabled={disabled} value={text ?? showNumber(value)} aria-label={`${def.label} in ${def.unit === "deg" ? "degrees" : "millimetres"}`} aria-invalid={invalid} aria-describedby={describedBy}
         onChange={(e) => setText(e.target.value)} onFocus={(e) => { e.target.select(); app.set({ param: def.key }); }}
         onBlur={() => { if (!skip.current) commit(); skip.current = false; app.set({ param: null }); }}
         onKeyDown={(e) => {
@@ -64,9 +65,9 @@ function NumberBox({ def, value, invalid, describedBy, onError }: { def: ParamDe
   );
 }
 
-function Slider({ def, value, spec, state, describedBy }: { def: ParamDef; value: number; spec: TrainSpec; state: Severity | null; describedBy: string }) {
+function Slider({ def, value, spec, tone, disabled, describedBy }: { def: ParamDef; value: number; spec: TrainSpec; tone: string | null; disabled: boolean; describedBy: string }) {
   const dragging = useRef(false);
-  const ticks = paramTicks(spec.archetype, def.key, spec);
+  const ticks = disabled ? [] : paramTicks(spec.archetype, def.key, spec);
   const share = (v: number) => (v - def.min) / (def.max - def.min);
   const stop = () => {
     if (!dragging.current) return;
@@ -82,7 +83,7 @@ function Slider({ def, value, spec, state, describedBy }: { def: ParamDef; value
     app.setParam(def.key, e.key === "Home" || e.key === "End" ? next : onStep(def, next), true);
   };
   return (
-    <div className={cx("slider", state && `is-${state}`)}>
+    <div className={cx("slider", tone && `is-${tone}`)}>
       <div className="ticks">
         {ticks.map((t) => (
           <button key={`${t.value}${t.label}`} type="button" tabIndex={-1} aria-hidden="true" className={cx("tick", t.snap ? "snap" : "info", Math.abs(t.value - value) < 1e-3 && "on")} style={{ left: `calc(9px + ${share(t.value)} * (100% - 18px))` }}
@@ -90,7 +91,7 @@ function Slider({ def, value, spec, state, describedBy }: { def: ParamDef; value
         ))}
       </div>
       <input
-        type="range" min={def.min} max={def.max} step="any" value={value} aria-label={def.label} aria-valuetext={`${showNumber(value)} ${def.unit === "deg" ? "degrees" : "millimetres"}`} aria-describedby={describedBy}
+        type="range" min={def.min} max={def.max} step="any" disabled={disabled} value={value} aria-label={def.label} aria-valuetext={`${showNumber(value)} ${def.unit === "deg" ? "degrees" : "millimetres"}`} aria-describedby={describedBy}
         style={{ "--share": share(Math.min(def.max, Math.max(def.min, value))) } as React.CSSProperties}
         onPointerDown={() => { dragging.current = true; app.setLive(def.key); }} onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop}
         onFocus={() => app.set({ param: def.key })} onBlur={() => { stop(); app.set({ param: null, history: doc.settle(app.getState().history) }); }}
@@ -113,23 +114,30 @@ export function ParamRow({ def, spec, start, hints, issues }: { def: ParamDef; s
   const mine = hints.filter((h) => h.param === def.key);
   const top = worst(mine);
   const problems = issues.filter((i) => i.path === `params.${def.key}`);
-  const state: Severity | null = problems.length > 0 ? "bad" : (top?.severity ?? null);
+  // A setting that causes a problem must stay within reach, whatever else is true.
+  const unused = problems.length === 0 ? whyUnused(spec, def.key) : null;
+  const state: Severity | null = problems.length > 0 ? "bad" : unused ? null : (top?.severity ?? null);
+  const tone = problems.length > 0 ? "bad" : unused || !top ? null : toneOf(top);
+  const badge = problems.length > 0 ? "Impossible" : (top?.badge ?? (state && state !== "ok" ? SEVERITY[state].word : null));
+  const advice = !unused && problems.length === 0 && top?.severity === "ok" && top.badge ? top : null;
   const loud = problems.length === 0 && top !== null && (top.severity === "near" || top.severity === "warn" || top.severity === "bad");
   const fixable = mine.find((h) => h.severity === top?.severity && h.fix?.param === def.key) ?? null;
   return (
-    <div className="param" data-param={def.key} id={`param-${def.key}`}>
+    <div className={cx("param", unused && "unused")} data-param={def.key} id={`param-${def.key}`}>
       <div className="param-head">
         <button type="button" className="param-name" aria-expanded={open} onClick={() => setOpen(!open)} title="What is this?">{def.label}</button>
-        {state && state !== "ok" && <span className={cx("state", `is-${state}`)} data-state={state}><Icon name={SEVERITY[state].icon} size={15} /><span>{problems.length ? "Impossible" : SEVERITY[state].word}</span></span>}
+        {state && badge && <span className={cx("state", `is-${tone}`)} data-state={state}><Icon name={advice ? "ruler" : SEVERITY[state].icon} size={15} /><span>{badge}</span></span>}
         <span className="grow" />
-        {value !== start && <button type="button" className="icon-button small" onClick={() => app.setParam(def.key, start)} title={`Back to ${showNumber(start)}`} aria-label={`Reset ${def.label} to ${showNumber(start)}`}><Icon name="reset" size={15} /></button>}
-        <NumberBox def={def} value={value} invalid={error !== null || problems.length > 0} describedBy={id} onError={setError} />
+        {value !== start && !unused && <button type="button" className="icon-button small" onClick={() => app.setParam(def.key, start)} title={`Back to ${showNumber(start)}`} aria-label={`Reset ${def.label} to ${showNumber(start)}`}><Icon name="reset" size={15} /></button>}
+        <NumberBox def={def} value={value} invalid={error !== null || problems.length > 0} disabled={unused !== null} describedBy={id} onError={setError} />
       </div>
-      <Slider def={def} value={value} spec={spec} state={state} describedBy={id} />
+      <Slider def={def} value={value} spec={spec} tone={tone} disabled={unused !== null} describedBy={id} />
       <div id={id}>
         {error && <div className="note bad" role="alert"><Icon name="bad" size={16} /><p>{error}</p></div>}
         {problems.map((i) => <IssueNote key={i.message} spec={spec} issue={i} />)}
-        {loud && top && (
+        {unused && <p className="help">{unused}</p>}
+        {advice && <div className="note plain"><Icon name="ruler" size={16} /><p>{advice.title}. {open && advice.detail}</p></div>}
+        {loud && !unused && top && (
           <div className={cx("note", top.severity)}>
             <Icon name={SEVERITY[top.severity].icon} size={16} />
             <p>{top.title}. {open && top.detail}</p>
@@ -147,21 +155,23 @@ export function OptionRow({ def, spec, issues }: { def: OptionDef; spec: TrainSp
   const value = spec.options[def.key]!;
   const put = (next: string | number | boolean) => app.change((d) => doc.setOption(d, d.selected, def.key, next));
   const problems = issues.filter((i) => i.path === `options.${def.key}`);
+  const unused = problems.length === 0 ? whyUnused(spec, def.key) : null;
   return (
-    <div className="param option" data-param={def.key} id={`param-${def.key}`}>
+    <div className={cx("param option", unused && "unused")} data-param={def.key} id={`param-${def.key}`}>
       <div className="param-head" title={def.help}>
         <label className="param-name" htmlFor={id}>{def.label}</label>
         <span className="grow" />
-        {def.type === "boolean" && <input id={id} type="checkbox" role="switch" className="switch" checked={Boolean(value)} onChange={(e) => put(e.target.checked)} />}
+        {def.type === "boolean" && <input id={id} type="checkbox" role="switch" className="switch" disabled={unused !== null} checked={Boolean(value)} onChange={(e) => put(e.target.checked)} />}
         {def.type === "integer" && (
           <span className="stepper">
-            <button type="button" aria-label={`Fewer: ${def.label}`} disabled={Number(value) <= def.min} onClick={() => put(Number(value) - 1)}>&minus;</button>
-            <input id={id} type="text" inputMode="numeric" value={String(value)} onChange={(e) => { const n = Number(e.target.value); if (/^\d+$/.test(e.target.value) && n >= def.min && n <= def.max) put(n); }} onFocus={(e) => e.target.select()} />
-            <button type="button" aria-label={`More: ${def.label}`} disabled={Number(value) >= def.max} onClick={() => put(Number(value) + 1)}>+</button>
+            <button type="button" aria-label={`Fewer: ${def.label}`} disabled={unused !== null || Number(value) <= def.min} onClick={() => put(Number(value) - 1)}>&minus;</button>
+            <input id={id} type="text" inputMode="numeric" disabled={unused !== null} value={String(value)} onChange={(e) => { const n = Number(e.target.value); if (/^\d+$/.test(e.target.value) && n >= def.min && n <= def.max) put(n); }} onFocus={(e) => e.target.select()} />
+            <button type="button" aria-label={`More: ${def.label}`} disabled={unused !== null || Number(value) >= def.max} onClick={() => put(Number(value) + 1)}>+</button>
           </span>
         )}
-        {def.type === "enum" && <select id={id} value={String(value)} onChange={(e) => put(e.target.value)}>{def.values.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}</select>}
+        {def.type === "enum" && <select id={id} disabled={unused !== null} value={String(value)} onChange={(e) => put(e.target.value)}>{def.values.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}</select>}
       </div>
+      {unused && <p className="help">{unused}</p>}
       {problems.map((i) => <IssueNote key={i.message} spec={spec} issue={i} />)}
     </div>
   );

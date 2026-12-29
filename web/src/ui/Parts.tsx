@@ -1,11 +1,11 @@
 import type { PartResult } from "../api/types.ts";
 import type { VehicleModel } from "../model3d/load.ts";
 import * as app from "../state/app.ts";
-import { showNumber } from "../state/fit.ts";
+import { showSize } from "../state/fit.ts";
 import { Icon } from "./icons.tsx";
 import { cx } from "./words.ts";
 
-const size = (p: PartResult) => [0, 1, 2].map((k) => showNumber(Number((p.bbox.max[k]! - p.bbox.min[k]!).toFixed(1)))).join(" × ");
+const size = (p: PartResult) => [0, 1, 2].map((k) => showSize(p.bbox.max[k]! - p.bbox.min[k]!)).join(" × ");
 
 export interface Buy {
   text: string;

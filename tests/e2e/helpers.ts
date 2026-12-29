@@ -43,6 +43,35 @@ export async function colours(page: Page): Promise<number> {
 }
 export const expectPicture = (page: Page, least = 60) => expect.poll(() => colours(page), { timeout: 20_000 }).toBeGreaterThan(least);
 
+/** Colours along the outermost pixels of the picture, left and right, clear of the buttons: how far they spread. */
+export async function edgeSpread(page: Page): Promise<number> {
+  const png = (await canvas(page).screenshot()).toString("base64");
+  return page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const c = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+    const ctx = c.getContext("2d")!;
+    ctx.drawImage(image, 0, 0);
+    let spread = 0;
+    for (const x of [3, image.width - 4]) {
+      const px = ctx.getImageData(x, 0, 1, image.height).data;
+      for (let k = 0; k < 3; k++) {
+        const values = Array.from({ length: image.height }, (_, y) => px[y * 4 + k]!);
+        spread = Math.max(spread, Math.max(...values) - Math.min(...values));
+      }
+    }
+    return spread;
+  }, png);
+}
+/** Dimensions that run out of the picture. */
+export const dimensionsCut = (page: Page): Promise<boolean> => page.evaluate(() => {
+  const c = document.querySelector<HTMLCanvasElement>("canvas.overlay")!;
+  const ctx = c.getContext("2d")!;
+  const [w, h] = [c.width, c.height];
+  return [[0, 0, 3, h], [w - 3, 0, 3, h], [0, 0, w, 3], [0, h - 3, w, 3]].some(([x, y, a, b]) => ctx.getImageData(x!, y!, a!, b!).data.some((v, i) => i % 4 === 3 && v > 0));
+});
+
 export const number = (page: Page, key: string): Locator => page.locator(`#param-${key} .number input`);
 export async function setNumber(page: Page, key: string, value: string): Promise<void> {
   await number(page, key).fill(value);

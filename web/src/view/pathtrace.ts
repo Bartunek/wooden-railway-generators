@@ -70,5 +70,6 @@ export async function tracePicture(viewer: Viewer, o: TraceOptions, host: HTMLEl
     tracer.dispose();
     renderer.domElement.remove();
     renderer.dispose();
+    renderer.forceContextLoss();
   }
 }

@@ -1,16 +1,19 @@
 /** Names for states and confidence, used everywhere in the same way. */
 import type { Confidence } from "../../../shared/compat.ts";
-import type { Severity } from "../../../shared/hints.ts";
+import type { Hint, Severity } from "../../../shared/hints.ts";
 import type { Verdict } from "../state/fit.ts";
 import type { IconName } from "./icons.tsx";
 
 export const SEVERITY: Record<Severity, { icon: IconName; word: string }> = {
-  match: { icon: "match", word: "Standard" },
-  near: { icon: "near", word: "Nearly standard" },
+  match: { icon: "match", word: "Usual value" },
+  near: { icon: "near", word: "Near a usual value" },
   ok: { icon: "ok", word: "Fine" },
   warn: { icon: "warn", word: "Check" },
   bad: { icon: "bad", word: "Will not fit" },
 };
+/** Green is only for what several good sources agree on; other usual values stay neutral. */
+export const toneOf = (hint: Pick<Hint, "severity" | "kind">): string => (hint.severity === "match" && hint.kind !== "standard") || (hint.severity === "ok" && hint.kind) ? "plain" : hint.severity;
+
 export const VERDICT: Record<Verdict, { icon: IconName; word: string; state: Severity }> = {
   fits: { icon: "ok", word: "Fits bought track", state: "match" },
   warn: { icon: "warn", word: "Check before making", state: "warn" },

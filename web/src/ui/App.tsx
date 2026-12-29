@@ -51,7 +51,7 @@ export function App() {
   const { status } = s.link;
   const lost = ids.some((v) => app.buildOf(v).error?.kind === "offline");
 
-  useEffect(() => { void app.connect(); }, []);
+  useEffect(() => { void app.connect(); app.watchStorage(); }, []);
   // Ask again now and then while the server is away.
   useEffect(() => {
     if (lost && status === "ready") void app.connect();
@@ -118,7 +118,15 @@ export function App() {
       {s.catalogOpen && <button type="button" className="scrim" aria-label="Close the list of vehicles" onClick={() => app.set({ catalogOpen: false })} />}
 
       <main className="board">
+        <div className="banners">
         {status === "offline" && <div className="banner" role="alert"><Icon name="warn" size={16} />The local server stopped. Run <code>npm start</code>. Changes appear when it is back.</div>}
+        {s.conflict && (
+          <div className="banner" role="alert"><Icon name="warn" size={16} /><span>This train was changed in another tab. Nothing is saved here until you choose.</span>
+            <button type="button" className="fix" onClick={() => app.settleConflict("other")}>Use the other tab's train</button>
+            <button type="button" className="fix" onClick={() => app.settleConflict("this")}>Keep this one</button>
+          </div>
+        )}
+        </div>
         <Stage onThumbs={setThumbs} />
         <Strip thumbs={thumbs} />
       </main>

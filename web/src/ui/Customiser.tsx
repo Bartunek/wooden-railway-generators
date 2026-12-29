@@ -66,8 +66,9 @@ export function Customiser({ spec, id, check }: { spec: TrainSpec; id: string; c
   return (
     <div className="customiser" key={id}>
       <label className="name-field">Name
-        <input type="text" value={spec.name} maxLength={60} onChange={(e) => app.change((d) => doc.setVehicle(d, d.selected, (v) => ({ ...v, name: e.target.value })), "name")} aria-invalid={spec.name.trim() === ""} />
+        <input type="text" value={spec.name} maxLength={60} onChange={(e) => app.change((d) => doc.setVehicle(d, d.selected, (v) => ({ ...v, name: e.target.value })), "name")} aria-invalid={check.unnamed} aria-describedby={check.unnamed ? "name-missing" : undefined} />
       </label>
+      {check.unnamed && <p id="name-missing" className="error-text" role="alert">Give this vehicle a name before you export it.</p>}
       <Paint spec={spec} />
       {groupsOf(type).map((g) => <Group key={g.name} group={g} spec={spec} start={app.startOf(id)} check={check} />)}
       <p className="quiet">Sliders catch on standard values. Hold Alt to place them freely.</p>

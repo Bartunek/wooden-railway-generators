@@ -295,6 +295,8 @@ export class Accumulator {
 
   size(width: number, height: number): void {
     if (this.#frame.width === width && this.#frame.height === height) return;
+    // The average smooths edges too, so very large pictures can do without the extra memory.
+    this.#frame.samples = width * height > 9e6 ? 0 : 4;
     for (const t of [this.#frame, this.#sum, this.#next]) t.setSize(width, height);
     this.count = 0;
   }

@@ -96,7 +96,7 @@ export function useApp<T>(pick: (s: AppState) => T): T {
   return useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, () => pick(state));
 }
 
-const builds = new Builds<VehicleModel>({ build: loadVehicle, dispose: (m) => m.dispose(), onChange: () => set({ models: state.models + 1 }) });
+const builds = new Builds<VehicleModel>({ build: loadVehicle, dispose: (m) => m.dispose(), keep: 10, onChange: () => set({ models: state.models + 1 }) });
 export const buildOf = (id: string): VehicleState<VehicleModel> => builds.get(id);
 
 /** Each vehicle as it was when it was added or opened, to go back to. */

@@ -8,7 +8,7 @@ test("the dialog lists every format, 3D printing first", async ({ page, request 
   expect(list.map((t) => t.target).sort()).toEqual([...TARGETS].sort());
   await open(page);
   await page.getByRole("button", { name: "Export" }).click();
-  await expect(page.locator(".format")).toHaveCount(TARGETS.length);
+  await expect(page.locator(".format")).toHaveCount(TARGETS.length + 1);
   await expect(page.locator(".export-list h3").first()).toContainText("3D printing");
   await expect(page.locator(".export-detail h3")).toHaveText(list.find((t) => t.target.startsWith("print"))!.label);
 });
@@ -36,6 +36,16 @@ for (const whole of [false, true])
     }
   });
 
+test("STEP is also offered for 3D milling", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.locator(".export-list section", { hasText: "CNC" }).getByText("3D milling (STEP)").click();
+  await expect(page.locator(".export-detail h3")).toHaveText("3D milling (STEP)");
+  await expect(page.locator(".format.on")).toHaveCount(1);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.locator(".export-detail footer .button").click()]);
+  expect(file.suggestedFilename()).toMatch(/\.step$/);
+});
+
 test("wrong settings, impossible vehicles and server errors are explained", async ({ page, allowErrors }) => {
   await open(page);
   await page.getByRole("button", { name: "Export" }).click();
@@ -53,5 +63,5 @@ test("wrong settings, impossible vehicles and server errors are explained", asyn
   await setNumber(page, "wheelbase", "60");
   await page.getByRole("button", { name: "Export" }).click();
   await expect(go).toBeDisabled();
-  await expect(page.locator(".export-detail")).toContainText("cannot be built yet");
+  await expect(page.locator(".export-detail")).toContainText("cannot be exported yet");
 });

@@ -34,6 +34,12 @@ const CATEGORIES: { key: ExportTarget["category"]; title: string; text: string }
   { key: "blender", title: "Blender", text: "For freer shapes" },
   { key: "cad", title: "CAD", text: "To keep designing" },
 ];
+/** STEP is for CAD and also the file for 3D milling, so it is offered in both places. */
+type Entry = ExportTarget & { id: string };
+export const entriesOf = (targets: ExportTarget[]): Entry[] => targets.flatMap((t) => [
+  { ...t, id: t.target },
+  ...(t.target === "step" ? [{ ...t, id: "step-milling", category: "cnc" as const, label: "3D milling (STEP)", description: "Exact solid shapes for the CAM program of a milling machine." }] : []),
+]);
 const valuesOf = (o: ExportOption) => (o.values ?? []).map((v) => (typeof v === "string" ? { value: v, label: v } : v));
 
 function OptionField({ option, value, onChange }: { option: ExportOption; value: unknown; onChange(value: unknown): void }) {
@@ -54,7 +60,8 @@ function OptionField({ option, value, onChange }: { option: ExportOption; value:
 
 export function ExportDialog() {
   const { train, selected } = app.useApp((s) => s.history.present);
-  const targets = app.useApp((s) => s.exports);
+  const list = app.useApp((s) => s.exports);
+  const targets = list && entriesOf(list);
   const [target, setTarget] = useState<string>("");
   const [options, setOptions] = useState<Record<string, Record<string, unknown>>>({});
   const [whole, setWhole] = useState(train.vehicles.length > 1);
@@ -72,10 +79,14 @@ export function ExportDialog() {
     const timer = setInterval(() => setSeconds((n) => n + 1), 1000);
     return () => clearInterval(timer);
   }, [job]);
-  const now = targets?.find((t) => t.target === target) ?? targets?.find((t) => t.category === "print") ?? targets?.[0];
+  const now = targets?.find((t) => t.id === target) ?? targets?.find((t) => t.category === "print") ?? targets?.[0];
   const set = now ? { ...Object.fromEntries(now.options.map((o) => [o.key, o.default])), ...options[now.target] } : {};
   const scope = whole ? train.vehicles : [spec];
-  const issues = scope.flatMap((v) => check(v).issues.map((i) => `${v.name}: ${i.message}`));
+  const issues = [
+    ...scope.flatMap((v) => check(v).issues.map((i) => `${v.name || "A vehicle"}: ${i.message}`)),
+    ...(scope.some((v) => check(v).unnamed) ? [scope.length > 1 ? "A vehicle has no name. Give it one first." : "This vehicle has no name. Give it one first."] : []),
+    ...(whole && train.name.trim() === "" ? ["The train has no name. Give it one first."] : []),
+  ];
   const verdict = whole ? trainVerdict(train) : check(spec).verdict;
   const wrong = now?.options.some((o) => o.type === "number" && (!Number.isFinite(set[o.key]) || (o.min !== undefined && Number(set[o.key]) < o.min) || (o.max !== undefined && Number(set[o.key]) > o.max)));
   const reset = () => { setDone(null); setFailure(null); };
@@ -108,8 +119,8 @@ export function ExportDialog() {
                 <section key={c.key}>
                   <h3>{c.title}<small>{c.text}</small></h3>
                   {list.map((t) => (
-                    <label key={t.target} className={cx("format", now?.target === t.target && "on")}>
-                      <input type="radio" name="format" checked={now?.target === t.target} disabled={job !== null} onChange={() => { setTarget(t.target); reset(); }} />
+                    <label key={t.id} className={cx("format", now?.id === t.id && "on")}>
+                      <input type="radio" name="format" checked={now?.id === t.id} disabled={job !== null} onChange={() => { setTarget(t.id); reset(); }} />
                       <span>{t.label}</span><code>.{t.extension.replace(/^\./, "")}</code>
                     </label>
                   ))}
@@ -125,11 +136,11 @@ export function ExportDialog() {
                 <fieldset disabled={job !== null}>
                   <legend>What to export</legend>
                   <label className="field row"><input type="radio" name="scope" checked={whole} onChange={() => { setWhole(true); reset(); }} /><span>The whole train<small>{train.vehicles.length} vehicles in one zip. Equal ones are exported once.</small></span></label>
-                  <label className="field row"><input type="radio" name="scope" checked={!whole} onChange={() => { setWhole(false); reset(); }} /><span>Only {spec.name}</span></label>
+                  <label className="field row"><input type="radio" name="scope" checked={!whole} onChange={() => { setWhole(false); reset(); }} /><span>Only {spec.name || "this vehicle"}</span></label>
                 </fieldset>
               )}
               {now.options.length > 0 && <fieldset disabled={job !== null} key={now.target}><legend>Settings</legend><div className="fields">{now.options.map((o) => <OptionField key={o.key} option={o} value={set[o.key]} onChange={(v) => { reset(); setOptions({ ...options, [now.target]: { ...options[now.target], [o.key]: v } }); }} />)}</div></fieldset>}
-              {issues.length > 0 ? <div className="note bad" role="alert"><Icon name="bad" size={16} /><p>This cannot be built yet. {issues[0]}</p></div>
+              {issues.length > 0 ? <div className="note bad" role="alert"><Icon name="bad" size={16} /><p>This cannot be exported yet. {issues[0]}</p></div>
                 : verdict !== "fits" && <div className="note warn"><Icon name="warn" size={16} /><p>{VERDICT[verdict].word}: some sizes may not suit bought parts. You can export anyway.</p><button type="button" className="fix" onClick={() => app.set({ dialog: null, tab: "fit" })}>See why</button></div>}
               {scope.some(magnetIsGuess) && <div className="note near"><Icon name="ruler" size={16} /><p>Have you measured the magnet height on a bought wagon? It is the least certain size.</p><button type="button" className="fix" onClick={() => app.set({ dialog: null, tab: "fit" })}>How to</button></div>}
               <div aria-live="polite">
@@ -169,7 +180,9 @@ export function PictureDialog() {
   const chosen = SIZES[size]!;
   const screen = viewer?.renderer.domElement;
   const [w, h] = chosen.w === 0 ? [screen?.width ?? 1280, screen?.height ?? 720] : chosen.w < 0 ? own.map((t) => readNumber(t) ?? 0) as [number, number] : [chosen.w, chosen.h];
-  const fine = Number.isInteger(w) && Number.isInteger(h) && w >= 64 && h >= 64 && w <= 8192 && h <= 8192;
+  // Larger ones can bring the graphics card down.
+  const pixels = w * h;
+  const fine = pixels <= 34e6 && Number.isInteger(w) && Number.isInteger(h) && w >= 64 && h >= 64 && w <= 8192 && h <= 8192;
   const slow = traced && mode === "realistic";
 
   const run = async () => {
@@ -199,7 +212,7 @@ export function PictureDialog() {
         <fieldset disabled={job !== null}>
           <label className="field"><span>Size</span><select value={size} onChange={(e) => setSize(Number(e.target.value))}>{SIZES.map((s, i) => <option key={s.label} value={i}>{s.label}</option>)}</select></label>
           {chosen.w < 0 && <div className="own-size">{["Width", "Height"].map((label, i) => <label key={label} className="field"><span>{label}</span><input type="text" inputMode="numeric" value={own[i]} onChange={(e) => setOwn(own.map((t, k) => (k === i ? e.target.value : t)))} /></label>)}</div>}
-          {!fine && <p className="error-text" role="alert">Use whole numbers from 64 to 8192.</p>}
+          {!fine && <p className="error-text" role="alert">Use whole numbers from 64 to 8192, and at most 34 million pixels, such as 7680 × 4320.</p>}
           <label className="field row"><input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} /><span>Transparent background{mode === "realistic" && <small>Leaves out the table and its shadow.</small>}</span></label>
           {mode === "realistic" && <label className="field row"><input type="checkbox" checked={traced} onChange={(e) => setTraced(e.target.checked)} /><span>Path traced<small>Follows the light more exactly. Takes from seconds to minutes.</small></span></label>}
           {slow && <label className="field"><span>Quality</span><select value={samples} onChange={(e) => setSamples(Number(e.target.value))}><option value={80}>Quick, 80 passes</option><option value={300}>Good, 300 passes</option><option value={1000}>Best, 1000 passes</option></select></label>}
