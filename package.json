@@ -1,0 +1,21 @@
+{
+  "name": "train-generator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Parametric generator for Brio-compatible wooden railway vehicles",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
