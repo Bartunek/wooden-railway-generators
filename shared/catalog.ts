@@ -220,6 +220,13 @@ export const roofRise = (radius: number, width: number): number => radius - Math
 /** Height of the straight side wall between the deck and the eaves. */
 const sideWall = (p: Num<"roofRadius">): number => p.height - p.deckHeight - roofRise(p.roofRadius, p.bodyWidth);
 
+/** Height of a streamliner's side wall, from the deck to the seam under its rounded roof. The model uses the same formula. */
+const streamlinedWall = (p: Num<"roofRadius">): number => {
+  const side = p.bodyWidth / 2 - 0.6;
+  const shoulder = Math.min(4, 0.25 * side);
+  return p.height - p.deckHeight - 1 - p.roofRadius + Math.sqrt(Math.max(0, (p.roofRadius - shoulder) ** 2 - (side - shoulder) ** 2));
+};
+
 /** A roof as round as a half pipe has no edge left at the eaves. */
 const leastRoof = (p: Num<never>): number => 0.55 * p.bodyWidth;
 
@@ -379,7 +386,7 @@ const list: Archetype[] = [
       return [
         bodyAboveDeck(p, 12), ...roofFits(p), windowsTall(p),
         problem(p.bonnetWidth > p.bodyWidth, "bonnetWidth", "The bonnet is wider than the body."),
-        problem(p.bonnetHeight > p.height - p.deckHeight - 3, "bonnetHeight", "The bonnet must stay at least 3 mm below the cab roof."),
+        problem(p.bonnetHeight > sideWall(p) - 2.2, "bonnetHeight", `The bonnet reaches the cab roof. It can be at most ${(sideWall(p) - 2.2).toFixed(1)} mm high here.`),
         problem(bonnet < 10, "cabLength", "The cab leaves less than 10 mm of bonnet."),
         problem(p.bonnetHeight / Math.tan(rad(p.bonnetAngle)) > bonnet - 6, "bonnetAngle", "The bonnet front slopes back too far. Use a steeper angle."),
         problem(Boolean(o.exhaust) && p.exhaustDiameter > p.bonnetWidth - 4, "exhaustDiameter", "The exhaust is too wide for the bonnet."),
@@ -490,17 +497,19 @@ const list: Archetype[] = [
       tailStyle: pick("Tail", "Shape", "round", { round: "Rounded", flat: "Flat" }, "A flat tail suits a wagon close behind it."),
       stripe: flag("Side stripe", "Details", true, "A raised stripe in the trim colour."),
     },
-    colors: { body: colour("Body", "painted", "#e9edf0"), nose: colour("Nose", "painted", "#d64933"), roof: colour("Roof", "painted", "#aab4bb"), trim: colour("Stripe and fin", "painted", "#1f4e79"), windows: windowsColour },
+    colors: { body: colour("Body", "painted", "#e9edf0"), nose: colour("Nose", "painted", "#d64933"), roof: colour("Roof", "painted", "#aab4bb"), trim: colour("Stripe, fin and lamps", "painted", "#1f4e79"), windows: windowsColour },
     tops: (p) => [{ z: p.height + p.finHeight, param: p.finHeight > 0 ? "finHeight" : "height" }],
     problems: (p, o) => [
-      bodyAboveDeck(p, 12), ...roofFits(p), windowsTall(p),
+      bodyAboveDeck(p, 12), ...roofFits(p),
+      problem(p.roofRadius >= leastRoof(p) && streamlinedWall(p) < 6.5, "roofRadius", "The rounded roof leaves too little side wall. Use a larger roof radius or a taller body."),
+      problem(streamlinedWall(p) >= 6.5 && p.windowHeight > streamlinedWall(p) - 2.5, "windowHeight", `The windows are too tall for the side wall. They can be at most ${(streamlinedWall(p) - 2.5).toFixed(1)} mm high here.`),
       problem(p.noseLength * Math.tan(rad(p.noseAngle)) > p.height - p.deckHeight - 2, "noseAngle", "The nose drops below the deck. Use a smaller angle or a shorter nose."),
       problem(p.noseLength + p.tailLength > p.bodyLength - 12, "noseLength", "Nose and tail leave less than 12 mm of body."),
       windowsSpread(o.windowCount, p.bodyLength - p.noseLength - p.tailLength),
     ],
     presets: [
       { id: "streamliner-swift", name: "Swift", description: "White and red, with a long low nose." },
-      { id: "streamliner-comet", name: "Comet", description: "A rounded retro streamliner in teal and silver.", params: { noseLength: 18, noseAngle: 45, tailLength: 14, finHeight: 3, windowHeight: 5 }, options: { windowCount: 5 }, colors: { body: "#2a7f86", nose: "#2a7f86", roof: "#cfd6da", trim: "#e7c25b" } },
+      { id: "streamliner-comet", name: "Comet", description: "A rounded retro streamliner in teal and silver.", params: { noseLength: 18, noseAngle: 36, tailLength: 14, finHeight: 3, windowHeight: 5 }, options: { windowCount: 5 }, colors: { body: "#2a7f86", nose: "#2a7f86", roof: "#cfd6da", trim: "#e7c25b" } },
     ],
   }),
 

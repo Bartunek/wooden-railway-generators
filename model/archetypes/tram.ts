@@ -26,7 +26,7 @@ export function tram(b: Builder, spec: TrainSpec): void {
   if (doors) doorways(b);
   windscreens(b, "Windscreen", shape, { panes: 1, ends: "both" });
   b.derive("lampRadius", "min(2.4 mm, 0.34 * (beltLine - deckHeight))", "Radius of the headlamps");
-  const lamp = b.v("lampRadius") >= 0.9;
+  const lamp = b.v("lampRadius") >= 1.1;
   if (lamp) {
     b.cylinder("Rear headlamp socket", { cut: LOWER }, { base: ["-bodyEnd - 2 mm", 0, "(deckHeight + beltLine) / 2"], axis: "X", r: "lampRadius + printClearance", h: "2.9 mm" });
     lamps(b, ["Headlamp front"], LOWER, { y: 0, z: "(deckHeight + beltLine) / 2", r: "lampRadius", back: "bodyEnd - 0.9 mm", tip: "bodyEnd + 0.8 mm" });

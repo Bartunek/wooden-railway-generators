@@ -47,7 +47,9 @@ export function sweep(id: ArchetypeId): void {
 
     describe.concurrent("builds", () => {
       it.each([...cases, ...randoms])("$name", async ({ spec }) => {
-        const { problems, bodies, plan } = await check(spec);
+        const { problems, bodies, plan } = await check(spec).catch((error: Error) => {
+          throw new Error(`${error.message}\n${JSON.stringify({ ...spec, colors: undefined })}`);
+        });
         expect(problems, JSON.stringify({ ...spec, colors: undefined })).toEqual([]);
         if (plan.structureKey !== baseKey) return;
         // The default design, changed by parameters alone, must become the same vehicle.

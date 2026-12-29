@@ -58,7 +58,7 @@ export function shunter(b: Builder, spec: TrainSpec): void {
   b.derive("lampRadius", "min(2.2 mm, 0.2 * bonnetHeight, 0.2 * bonnetSide)", "Radius of the headlamps");
   b.derive("lampZ", "deckHeight + 0.52 * bonnetHeight", "Height of the headlamps");
   b.derive("lampFace", "bonnetFront - (lampZ - deckHeight) * bonnetRun", "Bonnet front at the middle of the lamps");
-  const lampNames = b.v("lampRadius") >= 1 ? ["Headlamp left", "Headlamp right"] : [];
+  const lampNames = b.v("lampRadius") >= 1.1 ? ["Headlamp left", "Headlamp right"] : [];
   const lampAt = { y: "min(0.6 * bonnetSide, bonnetSide - bonnetCorner - lampRadius - 0.3 mm)", z: "lampZ", r: "lampRadius", back: "lampFace - lampRadius * bonnetRun - 1.4 mm", tip: "lampFace + 0.8 mm + 0.1 * lampRadius * bonnetRun" };
   const lit = lampNames.length > 0 && b.v(lampAt.y) - b.v("lampRadius") > 0.6;
   if (lit) lamps(b, lampNames, BONNET, lampAt);

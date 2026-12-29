@@ -175,7 +175,7 @@ export function endLamps(b: Builder, c: CabinShape): string[] {
   b.derive("lampRadius", `min(2 mm, 0.34 * ((${c.belt}) - deckHeight))`, "Radius of the headlamps");
   b.derive("lampZ", `(deckHeight + ${c.belt}) / 2`, "Height of the headlamps");
   b.derive("lampY", `min(0.62 * (${c.side}), (${c.side}) - (${c.corner}) - lampRadius - 0.6 mm)`, "Distance of the headlamps from the middle");
-  if (b.v("lampRadius") < 0.9 || b.v("lampY - lampRadius") < 1) return [];
+  if (b.v("lampRadius") < 1.1 || b.v("lampY - lampRadius") < 1) return [];
   const front = ["Headlamp front left", "Headlamp front right"];
   const rear = ["Headlamp rear left", "Headlamp rear right"];
   for (const [i, name] of rear.entries())

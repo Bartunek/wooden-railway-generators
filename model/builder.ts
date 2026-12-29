@@ -158,10 +158,10 @@ export class Builder {
     this.do("solid.extrude", { ...this.#feature(name, target), sketch, distance: `(${o.span[1]}) - (${o.span[0]})`, ...(o.taper === undefined ? {} : { taper: String(o.taper) }) });
   }
 
-  /** A smooth skin over two outlines across the X axis, leaving the first one square to it. Both need the same number of points and arcs. */
-  loft(name: string, target: Target, from: Section, to: Section, strength: number): void {
-    const sections = [from, to].map((s, i) => ({ sketch: this.#outline(`${name} ${i === 0 ? "start" : "end"}`, "YZ", s.x, s.points, s.arcs) }));
-    this.do("solid.loft", { ...this.#feature(name, target), sections, leave: [{ angle: 0, strength }, null] });
+  /** A smooth skin over outlines across the X axis, leaving the first one square to it. All need the same number of points and arcs. */
+  loft(name: string, target: Target, outlines: Section[]): void {
+    const sections = outlines.map((s, i) => ({ sketch: this.#outline(`${name} ${i + 1}`, "YZ", s.x, s.points, s.arcs) }));
+    this.do("solid.loft", { ...this.#feature(name, target), sections, leave: [{ angle: 0 }, null] });
   }
 
   /** Draws a closed outline and returns the name of its sketch. */

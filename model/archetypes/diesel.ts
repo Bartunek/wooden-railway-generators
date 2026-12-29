@@ -50,7 +50,7 @@ export function diesel(b: Builder, spec: TrainSpec): void {
   b.derive("lampFace", nose ? "noseEnd" : "cabFront", "Front face that carries the lamps");
   b.derive("lampY", nose ? "min(0.6 * noseSide, noseSide - max(noseCorner, 1 mm) - lampRadius)" : "min(0.6 * cabSide, cabSide - cabCorner - lampRadius - 0.6 mm)", "Distance of the headlamps from the middle");
   const lampZ = "deckHeight + 0.5 * noseHeight";
-  const lampNames = b.v("lampRadius") >= 1 && b.v("lampY - lampRadius") >= 1 ? ["Headlamp left", "Headlamp right"] : [];
+  const lampNames = b.v("lampRadius") >= 1.1 && b.v("lampY - lampRadius") >= 1 ? ["Headlamp left", "Headlamp right"] : [];
   // A thin nose has the space inside right behind it, so the lamps are thin as well.
   lamps(b, lampNames, CAB, { y: "lampY", z: lampZ, r: "lampRadius", back: "lampFace - 0.8 mm", tip: "lampFace + 0.8 mm" });
 
