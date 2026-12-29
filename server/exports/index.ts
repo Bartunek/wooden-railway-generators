@@ -8,9 +8,10 @@ import { ApiError } from "../errors.ts";
 import { zip } from "../zip.ts";
 import { glb, solidcraft, step } from "./cad.ts";
 import { print3mf, printStl } from "./print.ts";
+import { cncProfiles } from "./profiles.ts";
 import type { Exporter, ExportInfo } from "./types.ts";
 
-const EXPORTERS: Exporter[] = [print3mf, printStl, step, solidcraft, glb];
+const EXPORTERS: Exporter[] = [print3mf, printStl, step, cncProfiles, solidcraft, glb];
 
 export interface ExportFile {
   name: string;
@@ -63,7 +64,8 @@ async function run(service: BuildService, spec: TrainSpec, exporter: Exporter, o
   const name = safeFileName(spec.name, spec.archetype);
   const design = await service.design(spec, signal);
   const { data, warnings } = await exporter.run({ design, options, signal, name });
-  const suffix = ["step", "solidcraft", "glb"].includes(exporter.target) ? "" : `-${exporter.target}`;
+  // Only the zip archives need to say what they hold.
+  const suffix = exporter.extension === "zip" ? `-${exporter.target}` : "";
   return { name: `${name}${suffix}.${exporter.extension}`, type: TYPES[exporter.extension] ?? "application/octet-stream", data, warnings };
 }
 
