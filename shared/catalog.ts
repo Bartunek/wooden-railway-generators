@@ -715,7 +715,7 @@ const list: Archetype[] = [
     },
     presets: [
       { id: "log-pinewood", name: "Pinewood", description: "Five pine logs on a red frame." },
-      { id: "log-big-oak", name: "Big Oak", description: "Three thick trunks on a dark frame.", params: { logDiameter: 13, logLength: 62, height: 40 }, options: { bottomLogs: 2 }, colors: { frame: "#3f4a3c", logs: "#8a5a34" } },
+      { id: "log-big-oak", name: "Big Oak", description: "Three thick trunks on a dark frame.", params: { logDiameter: 12, logLength: 62, height: 40 }, options: { bottomLogs: 2 }, colors: { frame: "#3f4a3c", logs: "#8a5a34" } },
     ],
   }),
 ];
