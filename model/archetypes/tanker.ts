@@ -34,11 +34,11 @@ export function tanker(b: Builder, spec: TrainSpec): void {
   b.box("Tank foot", { cut: TANK }, ["-bodyLength", "bodyLength"], ["-bodyWidth", "bodyWidth"], ["tankAxis - tankRadius - 1 mm", "deckHeight"]);
   dowelJoint(b, "Tank", CHASSIS, TANK, [0, 0, "deckHeight"]);
 
+  b.derive("domeFoot", `tankTop - ${drop(r, "domeDiameter / 2")} - 0.8 mm`, "Underside of the dome, let into the tank");
   const saddles = saddle(b);
   const ladders = spec.options["ladder"] ? ladder(b, bands % 2 === 1) : [];
 
   // Dome and bands. A middle band is interrupted by the dome, so it has two halves.
-  b.derive("domeFoot", `tankTop - ${drop(r, "domeDiameter / 2")} - 0.8 mm`, "Underside of the dome, let into the tank");
   b.derive("bandThickness", `${MIN_WALL} mm`, "Thickness of a band");
   b.derive("bandWidth", `${BAND_WIDTH} mm`, "Width of a band");
   const middleBand = bands % 2 === 1;
@@ -120,7 +120,7 @@ function ladder(b: Builder, overBand: boolean): string[] {
   // It passes over a middle band, or lies close to the tank.
   b.derive("ladderBack", overBand ? "tankRadius + 2 * printClearance + 1.3 mm" : "tankRadius + max(printClearance, 0.1 mm)", "Radius of the hollow back of a ladder");
   b.derive("ladderOut", "ladderBack + 1.2 mm", "Outside of a ladder, from the middle");
-  b.derive("ladderTop", "tankAxis + 0.6 * tankRadius", "Top of a ladder");
+  b.derive("ladderTop", "min(tankAxis + 0.6 * tankRadius, domeFoot - printClearance - 0.3 mm)", "Top of a ladder, below a wide dome");
   b.count("rungCount", "max(1, floor((ladderTop - deckHeight - 1.6 mm) / 3.6 mm))", "Openings between the rungs, a whole number");
   b.derive("rungPitch", "(ladderTop - deckHeight - 1.4 mm) / rungCount", "Distance between rungs");
   b.box(left, { body: left }, ["-ladderWidth / 2", "ladderWidth / 2"], ["0.78 * tankRadius", "ladderOut"], ["deckHeight", "ladderTop"]);

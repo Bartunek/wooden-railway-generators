@@ -37,6 +37,7 @@ describe.concurrent("sound shapes", () => {
     ...[[8, 80, 12.5], [12, 82, 12]].map(([cornerRadius, windscreenAngle, windowHeight]): [string, () => TrainSpec] => [`tram ${cornerRadius}/${windscreenAngle}/${windowHeight}`, () => make("tram", undefined, { height: 46, cornerRadius: cornerRadius!, windscreenAngle: windscreenAngle!, windowHeight: windowHeight! })]),
     ["streamliner with a clearance of 0.55", () => make("streamliner", undefined, { printClearance: 0.55 })],
     ["streamliner with a clearance of 0.6", () => make("streamliner", undefined, { printClearance: 0.6 })],
+    ["ladders under a wide dome", () => make("tanker", undefined, { domeDiameter: 22 })],
     ["coupler level with the undercarriage", () => make("flat", undefined, { couplerWall: 2.3 })],
   ])("%s", async (_, spec) => expect((await check(spec())).problems).toEqual([]));
 
