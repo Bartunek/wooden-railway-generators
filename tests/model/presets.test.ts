@@ -41,15 +41,15 @@ describe("the runner", () => {
     expect(error).toMatchObject({ kind: "step", step: { index: plan.commands.length, command: "solid.fillet", feature: "Impossible" } });
   });
   it("tries again with a slightly smaller size where the plan allows it", async () => {
-    // A round of 10.05 mm does not fit on a cube of 10 mm; one of 9.9 mm does.
+    // The bar's length has no real value at 10.05 mm, but it has one at 0.985 of that.
     const commands = [
       { command: "parameters.add", params: { name: "size", expression: "10.05 mm", unit: "mm" } },
-      { command: "solid.box", params: { name: "Cube", body_name: "Cube", length: 10, width: 10, height: 10 } },
-      { command: "solid.fillet", params: { name: "Round", body: "Cube", radius: "size", edges: [[0, 0, 5]] } },
+      { command: "solid.box", params: { name: "Bar", body_name: "Bar", length: "sqrt((10 mm)^2 - size^2)", width: 10, height: 10 } },
     ];
-    await expect(build({ ...plan, commands })).rejects.toMatchObject({ kind: "step", step: { feature: "Round" } });
-    const { results } = await build({ ...plan, commands, nudge: { feature: "Round", param: "size" } }, { after: [MEASURE] });
-    expect(readMeasure(results[0])[0]!.volume).toBeCloseTo(1000 - (1 - Math.PI / 4) * (0.985 * 10.05) ** 2 * 10, 1);
+    await expect(build({ ...plan, commands })).rejects.toMatchObject({ kind: "step", step: { feature: "Bar" } });
+    const { results, nudged } = await build({ ...plan, commands, nudge: { feature: "Bar", param: "size" } }, { after: [MEASURE] });
+    expect(nudged).toBe(0.985);
+    expect(readMeasure(results[0])[0]!.volume).toBeCloseTo(100 * Math.sqrt(100 - (0.985 * 10.05) ** 2), 2);
   });
   it("stops after its time limit, and when cancelled", async () => {
     await expect(build(plan, { timeoutMs: 100 })).rejects.toMatchObject({ kind: "timeout" });

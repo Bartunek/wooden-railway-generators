@@ -44,6 +44,8 @@ export interface RunResult {
   /** Results of the `after` commands, in order. */
   results: unknown[];
   ms: number;
+  /** Set when `build` needed the plan's `nudge`: the factor its parameter was multiplied by. */
+  nudged?: number;
 }
 
 export interface BodyMeasure {
@@ -166,7 +168,8 @@ export async function build(plan: BuildPlan, options: RunOptions = {}): Promise<
     const commands = attempt === 0 ? plan.commands : plan.commands.map((c): Command =>
       c.command === "parameters.add" && c.params["name"] === nudge?.param ? { ...c, params: { ...c.params, expression: `${NUDGES[attempt]} * (${String(c.params["expression"])})` } } : c);
     try {
-      return await run({ ...options, commands: [...commands, ...(options.after ?? [])], skip: commands.length });
+      const result = await run({ ...options, commands: [...commands, ...(options.after ?? [])], skip: commands.length });
+      return attempt === 0 ? result : { ...result, nudged: NUDGES[attempt]! };
     } catch (error) {
       const again = nudge && attempt + 1 < NUDGES.length && error instanceof SolidCraftError && error.step?.feature === nudge.feature;
       if (!again) throw error;

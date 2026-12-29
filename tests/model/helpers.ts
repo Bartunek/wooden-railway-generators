@@ -166,7 +166,7 @@ export async function check(spec: TrainSpec, save?: string): Promise<Checked> {
     const stl = (i: number) => join(folder, `${i}.stl`);
     const exclude = plan.intendedOverlaps.map((o) => [o.a, o.b, o.reason]);
     const moving = [...WHEELS, ...AXLES].map((body) => [CHASSIS, body]);
-    const { results, ms } = await patiently(() => build(plan, {
+    const { results, ms, nudged } = await patiently(() => build(plan, {
       ...(save ? { save } : {}),
       after: [
         MEASURE,
@@ -176,6 +176,7 @@ export async function check(spec: TrainSpec, save?: string): Promise<Checked> {
         ...printed.map((p, i): Command => ({ command: "file.export", params: { path: stl(i), bodies: [p.body], lay_on_print_faces: true, flat_faces: "compact", curved_faces: "chord" } })),
       ],
     }));
+    if (nudged) console.log(`Built only with ${plan.nudge?.param} at ${nudged} of its size: ${JSON.stringify({ ...spec, colors: undefined })}`);
     const problems: string[] = [];
     const expect = (ok: boolean, text: string) => {
       if (!ok) problems.push(text);
