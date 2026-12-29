@@ -6,7 +6,7 @@ import * as THREE from "three";
 
 export interface CameraPose {
   target: THREE.Vector3;
-  /** Degrees around the vertical. 0 looks at the side of the train, 90 at its front. */
+  /** Degrees around the vertical. 90 looks at the front of the train, 180 at its left side with the front on the left. */
   azimuth: number;
   /** Degrees above the horizon. */
   elevation: number;
@@ -15,10 +15,10 @@ export interface CameraPose {
 
 export type ViewName = "iso" | "front" | "side" | "top";
 export const VIEWS: Record<ViewName, { azimuth: number; elevation: number }> = {
-  iso: { azimuth: 45, elevation: 35.264 },
+  iso: { azimuth: 135, elevation: 35.264 },
   front: { azimuth: 90, elevation: 0 },
-  side: { azimuth: 0, elevation: 0 },
-  top: { azimuth: 0, elevation: 90 },
+  side: { azimuth: 180, elevation: 0 },
+  top: { azimuth: 180, elevation: 90 },
 };
 
 export const FOV = 24;
@@ -35,7 +35,7 @@ export function namedView(p: Pick<CameraPose, "azimuth" | "elevation">): ViewNam
 export const orientation = (p: Pick<CameraPose, "azimuth" | "elevation">): THREE.Quaternion => new THREE.Quaternion().setFromEuler(new THREE.Euler(-p.elevation * RAD, p.azimuth * RAD, 0, "YXZ"));
 
 export class Rig {
-  pose: CameraPose = { target: new THREE.Vector3(), azimuth: 38, elevation: 20, height: 100 };
+  pose: CameraPose = { target: new THREE.Vector3(), azimuth: 142, elevation: 20, height: 100 };
   readonly ortho = new THREE.OrthographicCamera();
   readonly perspective = new THREE.PerspectiveCamera(FOV);
   /** Radius of everything that must stay between the near and far planes. */
