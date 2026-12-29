@@ -202,7 +202,7 @@ export function Stage({ onThumbs }: { onThumbs(thumbs: Record<string, string>): 
         {impossible && <button type="button" className="status-bad" onClick={() => app.set({ tab: "fit" })}><Icon name="bad" size={16} />Not possible like this. {shown.length > 0 && "You see the last good model."}</button>}
       </div>
       {shown.length === 0 && !failed && !error && (
-        <div className="stage-empty"><span className="rail" aria-hidden="true"><i /></span><p>{impossible ? "There is no model yet, because these values cannot be built." : "Building the model."}</p>{!impossible && seconds > 2 && <p><strong>{seconds} s</strong> {seconds < 15 ? "The first model after a start takes longer, because SolidCraft has to start too." : "Still working. On a busy computer this can take a minute or more."}</p>}</div>
+        <div className="stage-empty"><span className="rail" aria-hidden="true"><i /></span><p>{impossible ? "There is no model yet, because these values cannot be built." : "Building the model."}</p>{!impossible && seconds > 2 && <p><strong>{seconds} s</strong> {seconds < 15 ? "The first model usually takes about two seconds. It takes longer while the computer is busy." : "Still working. On a very busy computer this can take a minute or more."}</p>}</div>
       )}
       {error && error.kind !== "offline" && !busy && (
         <div className="stage-error" role="alert"><h2>The model could not be built</h2><p>{error.message}</p>{error.issues.length > 0 && <ul>{error.issues.map((i) => <li key={i.path + i.message}>{i.message}</li>)}</ul>}<div><button type="button" className="button" onClick={app.retryBuilds}>Try again</button><button type="button" className="text-button" onClick={app.undo}>Undo the last change</button></div></div>
