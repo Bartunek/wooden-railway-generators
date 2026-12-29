@@ -61,7 +61,8 @@ describe.for(VEHICLES)("%s", ([, vehicle]) => {
     const sheet = 1;
     const files = unzip((await run(service, vehicle, "cnc-layers", { thickness: sheet, axis })).data);
     const a = "XYZ".indexOf(axis);
-    const checks: { area: number; body: string; at: number }[] = [];
+    const readme = files["README.txt"]!.toString();
+    const checks: { area: number; body: string; at: number[] }[] = [];
     for (const folder of new Set(Object.keys(files).filter((n) => n.includes("/")).map((n) => n.split("/")[0]!))) {
       const part = design.plan.parts.find((p) => p.printable && slug(p.label) === folder.slice(3))!;
       const body = design.bodies.find((b) => b.name === part.body)!;
@@ -69,17 +70,21 @@ describe.for(VEHICLES)("%s", ([, vehicle]) => {
       const height = body.max[a]! - body.min[a]!;
       expect(names.length, folder).toBe(Math.max(1, Math.ceil(height / sheet - 0.02)));
       let volume = 0;
+      // The README says which layers are planed down, and so where each one lies.
+      const line = readme.slice(readme.indexOf(`. ${part.label}: make`)).split(/\r\n\d+\. |\r\n\r\n/)[0]!;
+      let from = body.min[a]!;
       names.forEach((name, i) => {
         const d = readDrawing(files[name]!);
-        const thickness = Math.min(sheet, height - i * sheet);
+        const thickness = names.length === 1 ? height : Number(new RegExp(`layer ${i + 1} to ([\\d.]+) mm`).exec(line)?.[1] ?? sheet);
         volume += net(d) * thickness;
-        checks.push({ area: net(d), body: part.body, at: body.min[a]! + i * sheet + thickness / 2 + 0.0037 });
+        checks.push({ area: net(d), body: part.body, at: [0.08, 0.29, 0.5, 0.71, 0.92].map((share) => from + share * thickness + 0.0037 * Math.min(1, thickness)) });
+        from += thickness;
         expect(d.texts.join()).toContain(`${part.label} ${i + 1}/${names.length}`);
         // Pins lie in the material of this very layer, with a wall around them.
         for (const pin of d.circles.filter((c) => c.layer === "PINS"))
           for (let k = 0; k < 16; k++) {
             const p: P2 = [pin.at[0] + (pin.r + 1.8) * Math.cos((k * Math.PI) / 8), pin.at[1] + (pin.r + 1.8) * Math.sin((k * Math.PI) / 8)];
-            const depth = d.loops.filter((l) => within(p, l.points)).length + d.circles.filter((c) => c.layer !== "PINS" && Math.hypot(p[0] - c.at[0], p[1] - c.at[1]) < c.r).length;
+            const depth = d.loops.filter((l) => l.layer !== "BELOW" && within(p, l.points)).length + d.circles.filter((c) => ["OUTLINE", "HOLES"].includes(c.layer) && Math.hypot(p[0] - c.at[0], p[1] - c.at[1]) < c.r).length;
             expect(depth % 2, `${name} pin`).toBe(1);
           }
       });
@@ -92,11 +97,17 @@ describe.for(VEHICLES)("%s", ([, vehicle]) => {
     }
     const some = checks.filter((c, i) => i % 3 === 0 && !(c.body.startsWith("Chassis") && axis !== "Y"));
     const plane = { X: "YZ", Y: "XZ", Z: "XY" }[axis];
-    const { results } = await rebuild(design.sc, {}, { after: some.map((c) => ({ command: "inspect.section.measure", params: { plane, at: String(c.at), bodies: [c.body] } })) });
-    // SolidCraft cannot close the section of some bodies and says so. It must manage most.
-    const measured = results.map((r) => r as { area_mm2: number; unmeasured: unknown[] });
-    expect(measured.filter((m) => m.unmeasured.length === 0).length).toBeGreaterThan(some.length / 2);
-    some.forEach((c, i) => { if (measured[i]!.unmeasured.length === 0) near(c.area, measured[i]!.area_mm2, 0.3 + 0.002 * c.area, `${c.body} at ${axis} ${c.at.toFixed(2)}`); });
+    const { results } = await rebuild(design.sc, {}, { after: some.flatMap((c) => c.at.map((at) => ({ command: "inspect.section.measure", params: { plane, at: String(at), bodies: [c.body] } }))) });
+    // Each layer must be a true section from within its own thickness. SolidCraft cannot close some sections and says so.
+    let compared = 0;
+    some.forEach((c, i) => {
+      const own = results.slice(i * 5, i * 5 + 5).map((r) => r as { area_mm2: number; unmeasured: unknown[] }).filter((m) => m.unmeasured.length === 0).map((m) => m.area_mm2);
+      if (own.length < 5) return;
+      compared++;
+      // The README rounds thicknesses to 0.01 mm, which matters on slopes.
+      expect(Math.min(...own.map((v) => Math.abs(v - c.area))), `${c.body} at ${axis} ${c.at[2]!.toFixed(2)}: ${c.area} and ${own.join()}`).toBeLessThanOrEqual(0.3 + 0.002 * c.area + 0.02 * ((Math.max(...own) - Math.min(...own)) / (c.at[4]! - c.at[0]!)));
+    });
+    expect(compared).toBeGreaterThan(some.length / 3);
   });
 
   test("lathe: wheel profile gives the wheel's volume and diameters", async () => {

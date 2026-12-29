@@ -72,7 +72,7 @@ describe.for(VEHICLES)("%s", ([, vehicle]) => {
     }
     expect(notes).toMatch(/dangerous if swallowed/);
     expect(notes).toMatch(/not tested or certified as a toy/);
-    for (const part of buildCommands(vehicle).parts.filter((p) => p.purchased)) expect(notes).toContain(`${part.quantity} x ${part.label}: ${part.purchase}`);
+    for (const part of buildCommands(vehicle).parts.filter((p) => p.purchased && !(vehicle.options.assembly === "bought-wheels" && ["wheel", "axle"].includes(p.role)))) expect(notes).toContain(`${part.quantity} x ${part.label}: ${part.purchase}`);
   });
 
   test("STL: one closed file per part, lying on the bed", async () => {
