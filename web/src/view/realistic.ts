@@ -14,6 +14,28 @@ import { TRACK_BOTTOM, trackObject } from "./track.ts";
 const EVEN = 0.3;
 THREE.ShaderChunk.lights_fragment_maps = THREE.ShaderChunk.lights_fragment_maps.replace("getIBLIrradiance( geometryNormal )", `${EVEN.toFixed(2)} * getIBLIrradiance( geometryNormal )`);
 
+// The sampled sky (the second directional light) only lights surfaces. Its reflection is already in the picture of the
+// room, and as separate points of light it would show as blotches on brass.
+{
+  const chunk = THREE.ShaderChunk.lights_fragment_begin;
+  const at = chunk.indexOf("DirectionalLight directionalLight;");
+  const call = "RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );";
+  THREE.ShaderChunk.lights_fragment_begin = chunk.slice(0, at) + chunk.slice(at).replace(call, `
+    {
+    vec3 mirrored = reflectedLight.directSpecular;
+    #ifdef USE_CLEARCOAT
+      vec3 mirroredCoat = clearcoatSpecularDirect;
+    #endif
+    ${call}
+    #if UNROLLED_LOOP_INDEX == 1
+      reflectedLight.directSpecular = mirrored;
+      #ifdef USE_CLEARCOAT
+        clearcoatSpecularDirect = mirroredCoat;
+      #endif
+    #endif
+    }`);
+}
+
 export const BEECH = "#e2c096";
 
 /** Low-discrepancy points: every new sample fills the largest gap. */
@@ -189,8 +211,6 @@ export class RealisticScene {
     skyLight(mood, y, this.#sky.color);
     // A light straight above gives more light on level surfaces than the average of all directions.
     this.#sky.intensity = 2 * Math.PI * (1 - EVEN) * (i === 0 ? 0.55 : 1);
-    // The blurred room is a little blotchy, which shows on brass. Turning it slightly evens that out.
-    this.scene.environmentRotation.set(i === 0 ? 0 : 0.1 * (halton(i, 11) - 0.5), i === 0 ? 0 : 0.1 * (halton(i, 13) - 0.5), 0);
     this.#bounce.color.set("#000000");
     this.#bounce.groundColor.set(mood.floor.color);
     this.#bounce.intensity = mood.sky.power * 0.5;

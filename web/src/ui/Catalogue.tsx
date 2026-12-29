@@ -6,8 +6,8 @@ import * as doc from "../state/doc.ts";
 import { Icon } from "./icons.tsx";
 import { cx } from "./words.ts";
 
-// Pictures made by the app itself come first, then those of the SolidCraft library.
-const pictures = { ...import.meta.glob<string>("../../../library/*.png", { eager: true, query: "?url", import: "default" }), ...import.meta.glob<string>("../../thumbs/*.png", { eager: true, query: "?url", import: "default" }) };
+/** Drawn by the app itself with `npm run thumbs`, so that they look like the realistic view. */
+const pictures = import.meta.glob<string>("../../thumbs/*.png", { eager: true, query: "?url", import: "default" });
 const pictureOf = new Map(Object.entries(pictures).map(([path, url]) => [/([^/]+)\.\w+$/.exec(path)![1]!, url]));
 
 /** Stands in for a missing picture. */

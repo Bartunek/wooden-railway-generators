@@ -102,11 +102,11 @@ for (const mode of ["Realistic", "Technical"])
     await open(page);
     await page.getByRole("button", { name: mode, exact: true }).click();
     await page.getByRole("button", { name: "Picture" }).click();
-    await page.getByLabel("Size", { exact: true }).selectOption({ label: "Own size" });
-    await page.getByLabel("Width", { exact: true }).fill("20");
+    await page.locator(".modal select").first().selectOption({ label: "Own size" });
+    await page.getByRole("dialog").getByLabel("Width").fill("20");
     await expect(page.getByRole("button", { name: "Save PNG" })).toBeDisabled();
-    await page.getByLabel("Width", { exact: true }).fill("800");
-    await page.getByLabel("Height", { exact: true }).fill("600");
+    await page.getByRole("dialog").getByLabel("Width").fill("800");
+    await page.getByRole("dialog").getByLabel("Height").fill("600");
     await page.getByLabel(/Transparent/).check();
     const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save PNG" }).click()]);
     expect(file.suggestedFilename()).toBe(`my-train-${mode.toLowerCase()}.png`);
@@ -131,3 +131,22 @@ for (const mode of ["Realistic", "Technical"])
     await ready(page);
     await expectPicture(page, 40);
   });
+
+test("makes a path traced picture, and can stop early", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await page.getByRole("button", { name: "Picture" }).click();
+  await page.locator(".modal select").first().selectOption({ label: "Own size" });
+  await page.getByRole("dialog").getByLabel("Width").fill("320");
+  await page.getByRole("dialog").getByLabel("Height").fill("240");
+  await page.getByLabel(/Path traced/).check();
+  const download = page.waitForEvent("download", { timeout: 150_000 });
+  await page.getByRole("button", { name: "Save PNG" }).click();
+  await expect(page.locator(".modal progress")).toBeVisible({ timeout: 120_000 });
+  await page.getByRole("button", { name: "Good enough, save now" }).click();
+  const png = await readFile(await (await download).path());
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([320, 240]);
+  // A black or empty picture would pack much smaller.
+  expect(png.length).toBeGreaterThan(40_000);
+  await expect(page.locator(".trace-host canvas")).toHaveCount(0);
+});
