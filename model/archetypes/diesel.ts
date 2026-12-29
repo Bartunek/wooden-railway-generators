@@ -46,7 +46,7 @@ export function diesel(b: Builder, spec: TrainSpec): void {
   cabinRibs(b, shape, CAB_ROOF);
 
   // Lamps on the nose, or on the cab without one
-  b.derive("lampRadius", "min(2.2 mm, 0.26 * noseHeight)", "Radius of the headlamps");
+  b.derive("lampRadius", "min(2.2 mm, 0.26 * noseHeight, 0.5 * noseHeight - 0.8 mm - printClearance)", "Radius of the headlamps");
   b.derive("lampFace", nose ? "noseEnd" : "cabFront", "Front face that carries the lamps");
   b.derive("lampY", nose ? "min(0.6 * noseSide, noseSide - max(noseCorner, 1 mm) - lampRadius)" : "min(0.6 * cabSide, cabSide - cabCorner - lampRadius - 0.6 mm)", "Distance of the headlamps from the middle");
   const lampZ = "deckHeight + 0.5 * noseHeight";

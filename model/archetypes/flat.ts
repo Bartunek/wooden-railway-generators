@@ -30,7 +30,7 @@ export function flat(b: Builder, spec: TrainSpec): void {
 
   if (stakes > 0) {
     b.derive("stakeSide", "bodyWidth / 2 - stakeDiameter / 2 - 1.2 mm - printClearance", "Distance of the stakes from the middle");
-    b.derive("stakeSpan", `bodyLength - 2 * max(0.5 * stakeDiameter + 1.4 mm + printClearance, 0.35 * cornerRadius + 0.5 * stakeDiameter + 1.2 mm + printClearance)${stakes < 3 ? " - 0.24 * bodyLength" : ""}`, "From the first to the last stake");
+    b.derive("stakeSpan", `bodyLength - 2 * max(0.5 * stakeDiameter + 1.4 mm + printClearance, 0.35 * cornerRadius + 0.5 * stakeDiameter + 1.2 mm + printClearance, cornerRadius)${stakes < 3 ? " - 0.24 * bodyLength" : ""}`, "From the first to the last stake");
     b.derive("stakePitch", stakes > 1 ? `stakeSpan / ${stakes - 1}` : "0 mm", "Distance between stakes");
     const names: string[] = [];
     for (let i = 0; i < stakes; i++)

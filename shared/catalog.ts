@@ -256,6 +256,13 @@ const wallsFit = (p: Num<"wallThickness">) =>
 const slopeFits = (p: Num<"windscreenAngle">, rise: number, room: number) =>
   problem(rise / Math.tan(rad(p.windscreenAngle)) > room, "windscreenAngle", "The windscreen slopes back further than the cab is long. Use a steeper angle.");
 
+/** Distance between the stakes of a flat wagon. They keep out of the rounded corners. The model uses the same formula. */
+const stakePitch = (p: Num<"stakeDiameter">, stakes: number): number => {
+  if (stakes < 2) return Infinity;
+  const end = Math.max(p.stakeDiameter / 2 + 1.4 + p.printClearance, 0.35 * p.cornerRadius + p.stakeDiameter / 2 + 1.2 + p.printClearance, p.cornerRadius);
+  return (p.bodyLength - 2 * end - (stakes < 3 ? 0.24 * p.bodyLength : 0)) / (stakes - 1);
+};
+
 /** Width between the stakes of a flat wagon, or of its deck without stakes. */
 export const flatLoadWidth = (p: Num<"stakeDiameter">, o: Opt<"stakesPerSide">): number => p.bodyWidth - (Number(o.stakesPerSide) > 0 ? 2 * p.stakeDiameter + 3 + 2 * p.printClearance : 5);
 
@@ -605,7 +612,7 @@ const list: Archetype[] = [
     ],
     problems: (p, o) => [
       problem(Number(o.stakesPerSide) > 0 && p.height < p.deckHeight + DECK_BOARDS + 3, "height", `The stakes must rise at least 3 mm above the deck boards (${Number((p.deckHeight + DECK_BOARDS).toFixed(1))} mm).`),
-      problem(Number(o.stakesPerSide) * (p.stakeDiameter + 2) > p.bodyLength - 4, "stakesPerSide", "The stakes do not fit along the wagon."),
+      problem(Number(o.stakesPerSide) * (p.stakeDiameter + 2) > p.bodyLength - 4 || stakePitch(p, Number(o.stakesPerSide)) < p.stakeDiameter + 2 * p.printClearance + MIN_WALL, "stakesPerSide", "The stakes do not fit along the wagon between its rounded corners."),
       problem(o.load !== "none" && p.loadLength > p.bodyLength - 2, "loadLength", "The load is longer than the deck."),
       problem(o.load === "pipes" && p.loadHeight > flatLoadWidth(p, o), "loadHeight", `Pipes this high do not fit on the deck. The load can be at most ${Number(flatLoadWidth(p, o).toFixed(1))} mm high here.`),
     ],
