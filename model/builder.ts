@@ -192,20 +192,16 @@ export class Builder {
     return sketch;
   }
 
-  sphere(name: string, target: Target, center: Expr3, r: Expr): void {
-    this.do("solid.sphere", { ...this.#feature(name, target), center: center.map(String), radius: String(r) });
-  }
-
   /** Turns a body about a line through `origin`. The angle is a plain number of degrees. */
   turn(name: string, body: string, origin: Expr3, axis: Vec3, angle: number): void {
     this.do("solid.move", { ...this.#feature(name), bodies: [body], origin: origin.map(String), axis, angle: `${angle} deg` });
   }
 
-  /** A shifted copy of a finished body. */
-  copy(name: string, body: string, copyName: string, by: Expr3): void {
+  /** A shifted copy of a finished body, turned before that about an upright line through `about` by a plain number of degrees. */
+  copy(name: string, body: string, copyName: string, by: Expr3, turn?: { about: Expr3; angle: number }): void {
     if (this.#bodies.has(copyName)) throw new Error(`Two bodies are called "${copyName}"`);
     this.#bodies.add(copyName);
-    this.do("solid.move", { ...this.#feature(name), bodies: [body], copy: true, translate: by.map(String), body_names: [copyName] });
+    this.do("solid.move", { ...this.#feature(name), bodies: [body], copy: true, translate: by.map(String), ...(turn ? { origin: turn.about.map(String), axis: [0, 0, 1], angle: `${turn.angle} deg` } : {}), body_names: [copyName] });
   }
 
   /** Rounds the edges through the given points (each picks its whole smooth chain). Left out when the radius is next to nothing. */

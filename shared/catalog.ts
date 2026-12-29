@@ -458,7 +458,7 @@ const list: Archetype[] = [
       windowCount: count("Side windows", "Windows", [0, 3, 6], "Windows between the cabs."),
       stripe: flag("Side stripe", "Details", true, "A raised stripe in the trim colour."),
     },
-    colors: { body: colour("Body", "painted", "#2b6cb0"), roof: colour("Roof", "painted", "#c9d1d6"), trim: colour("Stripe and lamps", "painted", "#f4efe2"), pantograph: colour("Pantograph", "metal", "#7d858c"), windows: windowsColour },
+    colors: { body: colour("Body", "painted", "#2b6cb0"), roof: colour("Roof", "painted", "#c9d1d6"), trim: colour("Stripe and lamps", "painted", "#f4efe2"), pantograph: colour("Pantograph", "painted", "#8b949b"), windows: windowsColour },
     tops: (p, o) => [
       { z: p.height, param: "height" },
       ...(Number(o.pantographs) > 0
@@ -476,7 +476,7 @@ const list: Archetype[] = [
     },
     presets: [
       { id: "electric-alpine", name: "Alpine", description: "A blue mountain engine with one raised pantograph." },
-      { id: "electric-night-mail", name: "Night Mail", description: "A plum engine with two folded pantographs that clears low tunnels better.", params: { height: 44, windscreenAngle: 60, windowHeight: 6 }, options: { pantographs: 2, pantographState: "folded", windowCount: 2 }, colors: { body: "#5b3358", roof: "#3a3540", trim: "#d9a441" } },
+      { id: "electric-night-mail", name: "Night Mail", description: "A plum engine with two folded pantographs that clears low tunnels better.", params: { height: 44, windscreenAngle: 60, windowHeight: 6 }, options: { pantographs: 2, pantographState: "folded", windowCount: 2 }, colors: { body: "#5b3358", roof: "#3a3540", trim: "#d9a441", pantograph: "#d8dce0" } },
     ],
   }),
 

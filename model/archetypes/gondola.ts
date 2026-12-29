@@ -6,15 +6,16 @@ import { heap, type HeapKind } from "../kit/cargo.ts";
 import { declareChassis } from "../kit/chassis.ts";
 import { dowelJoint } from "../kit/hardware.ts";
 import { CHASSIS } from "../kit/names.ts";
-import { ribFrames } from "../kit/walls.ts";
+import { ribCage } from "../kit/walls.ts";
 
 const [BODY, LOAD] = ["Body", "Load"];
 
 export function gondola(b: Builder, spec: TrainSpec): void {
   const ribs = Number(spec.options["ribs"]);
-  b.derive("wallEnd", "bodyLength / 2 - 0.5 mm", "Outside of the end walls");
-  b.derive("wallSide", ribs > 0 ? "bodyWidth / 2 - ribDepth" : "bodyWidth / 2 - 0.5 mm", "Outside of the side walls, behind the ribs");
-  b.derive("wallCorner", "max(0 mm, cornerRadius - 0.5 mm)", "Rounding of the wall corners");
+    b.derive("wallInset", ribs > 0 ? "ribDepth" : "0.5 mm", "How far the walls stand inside the body's outline, which includes the ribs");
+  b.derive("wallEnd", "bodyLength / 2 - wallInset", "Outside of the end walls");
+  b.derive("wallSide", "bodyWidth / 2 - wallInset", "Outside of the side walls");
+  b.derive("wallCorner", "max(0 mm, cornerRadius - wallInset)", "Rounding of the wall corners");
   b.derive("floorTop", "deckHeight + 3.6 mm", "Top of the floor, thick enough for the dowels");
   b.derive("insideSide", "wallSide - wallThickness", "Half the width inside, at the top");
   b.derive("insideEnd", "wallEnd - wallThickness", "Half the length inside");
@@ -26,16 +27,14 @@ export function gondola(b: Builder, spec: TrainSpec): void {
   block(b, inside, "0 mm", "height + 1 mm");
   b.combine("Hollow", "cut", BODY, [inside]);
   const edge: Expr3[] = b.v("wallCorner") >= 0.1 ? [["wallEnd", 0, "height"]] : [["wallEnd", 0, "height"], ["-wallEnd", 0, "height"], [0, "wallSide", "height"], [0, "-wallSide", "height"]];
-  b.round("Top edge", BODY, "min(edgeRadius, 0.35 * wallThickness)", edge);
+  if (ribs === 0) b.round("Top edge", BODY, "min(edgeRadius, 0.35 * wallThickness)", edge);
   dowelJoint(b, "Body front", CHASSIS, BODY, ["bodyLength / 4", 0, "deckHeight"]);
   dowelJoint(b, "Body rear", CHASSIS, BODY, ["-bodyLength / 4", 0, "deckHeight"]);
 
   if (ribs > 0) {
-    const names: [string, string] = ["Ribs left", "Ribs right"];
-    b.derive("ribEnd", "wallEnd - max(1 mm, wallCorner) - 0.5 mm", "End of the rib frames, from the middle");
     b.derive("railHeight", "min(2.4 mm, 0.25 * (height - deckHeight))", "Height of the rail above the ribs");
-    ribFrames(b, names, BODY, { x: ["-ribEnd", "ribEnd"], z: ["deckHeight", "height"], rail: "railHeight", wall: "wallThickness", count: ribs });
-    b.part(names[0], { label: "Ribs", slot: "ribs", role: "detail", copies: [names[1]], print: { at: [0, "bodyWidth / 2", "height - railHeight / 2"], down: "Y", note: "Lies on its outer face, no supports." } });
+    ribCage(b, "Ribs", BODY, { z: ["deckHeight", "height"], rail: "railHeight", wall: "wallThickness", count: ribs });
+    b.part("Ribs", { label: "Rail and ribs", slot: "ribs", role: "detail", print: { at: ["bodyLength / 2 - 0.7 * (ribDepth + ribSink)", 0, "height"], down: "Z", note: "Print upside down, on the rail, no supports. Slide it onto the body from above." } });
   }
   load(b, spec);
   b.part(BODY, { slot: "body", role: "body", print: { at: [0, "chassisWidth / 4 + 1 mm", "deckHeight"], down: "-Z", note: "Stands on its floor, no supports." } });
@@ -62,7 +61,7 @@ function load(b: Builder, spec: TrainSpec): void {
     b.derive("loadEdge", "height - 0.2 * (height - floorTop) - 0.4 mm", "Where the load meets the walls");
     block(b, LOAD, "loadGap", "loadTop + 2 mm");
     b.derive("loadSide", "insideSide - loadGap * sqrt(1 + wallLean^2) - (height - loadEdge + 3 mm) * wallLean", "Half the width of the load a little below its edge, clear of leaning walls");
-    b.derive("loadRun", "0.62 * loadSide", "Length of the heap's slopes");
+    b.derive("loadRun", kind === "gravel" ? "0.85 * loadSide" : "0.62 * loadSide", "Length of the heap's slopes");
     heap(b, LOAD, { x: ["loadGap - insideEnd", "insideEnd - loadGap"], side: "loadSide", edge: "loadEdge", top: "loadTop", floor: "floorTop", corner: "insideCorner", run: "loadRun", kind: kind as HeapKind });
     b.part(LOAD, { slot: "load", role: "cargo", print: { at: [0, 0, "floorTop"], down: "-Z", note } });
     return;

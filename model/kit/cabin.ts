@@ -13,6 +13,9 @@ export const CABIN_WALL = "cabinWall";
 /** Raked ends lean back from just under the windows, but high enough above the deck for the inner walls to turn as well. */
 export const LEAN_START = `max(windowSill - 1 mm, deckHeight + (${CABIN_WALL} + printClearance) * rakeKink + 0.4 mm)`;
 
+/** Rounding of raked ends. A round larger than this has no room to turn where the end starts to lean, at `beltLine`. */
+export const RAKED_CORNER = "min(max(0 mm, cornerRadius - 1 mm), (beltLine - deckHeight - 0.4 mm) / max(rakeKink, 0.02))";
+
 export interface CabinShape {
   body: string;
   /** Ends at deck level. */
@@ -85,7 +88,9 @@ export function hollowCabin(b: Builder, c: CabinShape, core: string): void {
   const tool = `${c.body} space`;
   block(b, c, tool, CABIN_WALL, ["deckHeight - 1 mm", "eaves + 1 mm"], `max(0.6 mm, (${c.corner}) - ${CABIN_WALL})`);
   b.combine(`${c.body} hollow`, "cut", c.body, [tool]);
-  block(b, c, core, `${CABIN_WALL} + printClearance`, ["deckHeight", "eaves - max(printClearance, 0.1 mm)"], `max(0.6 mm, (${c.corner}) - ${CABIN_WALL} - printClearance)`);
+  // Never quite touching: equal round shapes on top of each other cannot be told apart reliably.
+  b.derive("coreGap", "max(printClearance, 0.05 mm)", "Gap between the walls and the block behind the windows");
+  block(b, c, core, `${CABIN_WALL} + coreGap`, ["deckHeight", "eaves - max(printClearance, 0.1 mm)"], `max(0.6 mm, (${c.corner}) - ${CABIN_WALL} - coreGap)`);
 }
 
 /** Straight windows in both sides, evenly spread over a length. */

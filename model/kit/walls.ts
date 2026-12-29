@@ -22,8 +22,7 @@ export function rim(b: Builder, body: string, o: { opening: Span; side: string; 
   const tool = `${body} hole`;
   roundedBox(b, tool, hole.x, [`-(${hole.side})`, hole.side], [`${low} - 2 mm`, `(${o.top}) + 1 mm`], "Z", `max(0.6 mm, (${o.corner}) - ${gap})`);
   b.combine(`${tool} cut`, "cut", body, [tool]);
-  const edges: Expr3[] = b.v("cornerRadius") >= 0.1 ? [["bodyLength / 2", 0, o.top]] : [["bodyLength / 2", 0, o.top], ["-bodyLength / 2", 0, o.top], [0, "bodyWidth / 2", o.top], [0, "-bodyWidth / 2", o.top]];
-  b.round(`${body} edge`, body, "min(edgeRadius, 0.9 mm)", edges);
+  b.round(`${body} edge`, body, "min(edgeRadius, 0.9 mm)", topEdges(b, o.top));
   return hole;
 }
 
@@ -49,3 +48,36 @@ export function ribFrames(b: Builder, names: [string, string], walls: string, o:
   make(left, "0 mm", "bodyWidth / 2", "0 mm");
   b.mirror("Right rib frame", [left], "XZ", [right]);
 }
+
+/**
+ * A rail all around the top of the walls with ribs hanging from it on both sides, in one part that slides on from above.
+ * It follows the body's rounded corners. The walls must stand `ribDepth` inside the body's outline.
+ */
+export function ribCage(b: Builder, body: string, walls: string, o: { z: Span; rail: Expr; wall: Expr; count: number }): void {
+  b.derive("ribSink", `min(0.6 mm, (${o.wall}) - 1.2 mm)`, "How deep the rail and ribs are let into the walls");
+  b.derive("ribEnd", "bodyLength / 2 - max(1 mm, cornerRadius) - 0.5 mm", "End of the row of ribs, from the middle");
+  b.derive("ribPitch", `2 * ribEnd / ${o.count}`, "Distance between the ribs");
+  b.derive("ribWide", "min(2.6 mm, 0.42 * ribPitch)", "Width of a rib");
+  const [low, high] = o.z;
+  const make = (name: string, gap: string, out: string, past: string, corner: string) => {
+    const inside = `${name} inside`;
+    const [x, y] = [`bodyLength / 2 + ${out}`, `bodyWidth / 2 + ${out}`];
+    const [ix, iy] = [`bodyLength / 2 - ribDepth - ribSink - ${gap}`, `bodyWidth / 2 - ribDepth - ribSink - ${gap}`];
+    roundedBox(b, name, [`-(${x})`, x], [`-(${y})`, y], [`(${high}) - (${o.rail}) - ${gap}`, `(${high}) + ${past}`], "Z", corner);
+    roundedBox(b, inside, [`-(${ix})`, ix], [`-(${iy})`, iy], [`(${high}) - (${o.rail}) - 2 mm`, `(${high}) + 2 mm`], "Z", `max(0 mm, cornerRadius - ribDepth - ribSink - ${gap})`);
+    b.combine(`${name} ring`, "cut", name, [inside]);
+    const ribX: Span = [`0.5 * ribPitch - ribEnd - 0.5 * ribWide - ${gap}`, `0.5 * ribPitch - ribEnd + 0.5 * ribWide + ${gap}`];
+    const ribZ: Span = [`(${low}) - ${past}`, `(${high}) - 0.5 * (${o.rail})`];
+    b.box(`${name} rib left`, { join: name }, ribX, [iy, y], ribZ);
+    b.box(`${name} rib right`, { join: name }, ribX, [`-(${y})`, `-(${iy})`], ribZ);
+    if (o.count > 1) b.repeat(`${name} ribs`, [`${name} rib left`, `${name} rib right`], [1, 0, 0], o.count, "ribPitch");
+  };
+  make("Rib recess", "printClearance", "1 mm", "1 mm", "0 mm");
+  b.combine("Rib recesses", "cut", walls, ["Rib recess"]);
+  make(body, "0 mm", "0 mm", "0 mm", "cornerRadius");
+  b.round(`${body} edge`, body, "min(edgeRadius, 0.45 * (ribDepth + ribSink), 0.4 * railHeight)", topEdges(b, high));
+}
+
+/** One pick for each smooth chain around the top of the body's outline. */
+const topEdges = (b: Builder, z: Expr): Expr3[] =>
+  b.v("cornerRadius") >= 0.1 ? [["bodyLength / 2", 0, z]] : [["bodyLength / 2", 0, z], ["-bodyLength / 2", 0, z], [0, "bodyWidth / 2", z], [0, "-bodyWidth / 2", z]];

@@ -1,8 +1,9 @@
 /** Electric locomotive: a box body with sloping ends, headlamps and pantographs. */
+import { FOLDED_PANTOGRAPH_HEIGHT } from "../../shared/catalog.ts";
 import type { TrainSpec } from "../../shared/spec.ts";
-import type { Builder, Expr } from "../builder.ts";
+import type { Builder, Expr, Span } from "../builder.ts";
 import { drop, roof, roofParams, roundRect } from "../kit/bodywork.ts";
-import { LEAN_START, cabinParams, cabinRibs, cabinWalls, cabWindow, coreDowels, endLamps, frontAt, hollowCabin, sideWindows, STRIPE_Z, stripePrint, stripes, windscreens, type CabinShape } from "../kit/cabin.ts";
+import { LEAN_START, RAKED_CORNER, cabinParams, cabinRibs, cabinWalls, cabWindow, coreDowels, endLamps, frontAt, hollowCabin, sideWindows, STRIPE_Z, stripePrint, stripes, windscreens, type CabinShape } from "../kit/cabin.ts";
 import { declareChassis } from "../kit/chassis.ts";
 
 const [BODY, ROOF, WINDOWS] = ["Body", "Roof", "Windows"];
@@ -14,7 +15,7 @@ export function electric(b: Builder, spec: TrainSpec): void {
   b.derive("bodyEnd", "bodyLength / 2 - 1 mm", "End of the body at the deck, from the middle");
   b.derive("bodySide", "bodyWidth / 2 - 1 mm", "Outside of the walls, under the roof's overhang");
   b.derive("beltLine", LEAN_START, "Where the ends start to lean back");
-  b.derive("bodyCorner", "max(0 mm, cornerRadius - 1 mm)", "Rounding of the body corners");
+  b.derive("bodyCorner", RAKED_CORNER, "Rounding of the body corners");
   const shape: CabinShape = { body: BODY, x: ["-bodyEnd", "bodyEnd"], side: "bodySide", corner: "bodyCorner", raked: "both", belt: "beltLine", squareRear: false };
 
   cabinWalls(b, shape);
@@ -33,7 +34,7 @@ export function electric(b: Builder, spec: TrainSpec): void {
   const stripe = { side: "bodySide", x: ["-bodyEnd + bodyCorner + 2 mm", "bodyEnd - bodyCorner - 2 mm"] as [string, string], z: STRIPE_Z };
   if (o["stripe"]) stripes(b, ["Stripe left", "Stripe right"], BODY, stripe);
   const pantographs = Number(o["pantographs"]);
-  if (pantographs > 0) pantograph(b, pantographs, o["pantographState"] === "raised");
+  if (pantographs > 0) (o["pantographState"] === "raised" ? raisedPantographs : foldedPantographs)(b, pantographs);
 
   b.part(BODY, { slot: "body", role: "body", print: { at: ["0 mm", "bodySide - 1.2 mm", "deckHeight"], down: "-Z", note: "Stands on its walls. The window tops are short bridges, no supports." } });
   b.part(WINDOWS, { slot: "windows", role: "body", print: { at: [0, "chassisWidth / 4 + 1 mm", "deckHeight"], down: "-Z", note: "Stands on its flat underside. Push it into the body from below." } });
@@ -43,40 +44,80 @@ export function electric(b: Builder, spec: TrainSpec): void {
   declareChassis(b, spec);
 }
 
-function pantograph(b: Builder, count: number, raised: boolean): void {
+const BAR = "1.4 mm";
+const x = (e: string): string => `pantographX + (${e})`;
+
+/** A slot in the roof for each pantograph, which then stands on a flat floor. */
+function seats(b: Builder, count: number, outline: ReturnType<typeof roundRect>): string[] {
   const names = ["Pantograph front", "Pantograph rear"].slice(0, count);
-  const name = names[0]!;
+  names.forEach((name, i) => b.prism(`${name} seat`, { cut: ROOF }, { plane: "XY", span: ["pantographFoot", "height + 1 mm"], ...(i === 0 ? outline : mirrored(outline)) }));
+  return names;
+}
+
+function declarePantographs(b: Builder, names: string[], printX: string, note: string): void {
+  if (names[1]) b.mirror("Rear pantographs", [names[0]!], "YZ", [names[1]]);
+  b.part(names[0]!, { label: "Pantograph", slot: "pantograph", role: "detail", copies: names.slice(1), print: { at: [printX, 0, "pantographTop"], down: "Z", supports: "small", note } });
+}
+
+/** A diamond of arms on a foot, seen from the side, with a contact bar on top. */
+function raisedPantographs(b: Builder, count: number): void {
   b.derive("pantographX", "max(5.6 mm, 0.55 * roofEnd)", "Position of the pantograph, from the middle");
   b.derive("pantographFoot", `height - ${drop("roofRadius", "2.8 mm + printClearance")} - 0.8 mm`, "Underside of the pantograph, let into the roof");
-  const x = (e: string): string => `pantographX + (${e})`;
+  b.derive("pantographTop", "height + pantographHeight", "Top of the contact bar");
   const foot = (gap: string) => roundRect([x(`-4.5 mm - ${gap}`), x(`4.5 mm + ${gap}`)], [`-2.8 mm - ${gap}`, `2.8 mm + ${gap}`], `0.8 mm + ${gap}`);
-  b.prism("Pantograph seat", { cut: ROOF }, { plane: "XY", span: ["pantographFoot", "height + 1 mm"], ...foot("printClearance") });
-  if (count > 1) b.prism("Pantograph seat rear", { cut: ROOF }, { plane: "XY", span: ["pantographFoot", "height + 1 mm"], ...mirrored(foot("printClearance")) });
-  b.derive("pantographTop", raised ? "height + pantographHeight" : "height + 2.5 mm", "Top of the contact bar");
-  b.derive("barThickness", "1.4 mm", "Thickness of the contact bar");
-  b.prism(name, { body: name }, { plane: "XY", span: ["pantographFoot", raised ? "height + 0.9 mm" : "height + 0.7 mm"], ...foot("0 mm") });
-  if (raised) {
-    // A diamond of two pairs of arms, seen from the side
-    b.derive("armFoot", "height + 0.6 mm", "Lower end of the arms");
-    b.derive("armRise", "pantographTop - 0.8 mm - armFoot", "Height of the arms");
-    b.derive("armKnee", "1.2 mm + min(4.4 mm, 0.5 * armRise)", "How far the knees stand out");
-    const knee = "armFoot + 0.5 * armRise";
-    const top = "armFoot + armRise";
-    b.prism("Pantograph arms", { join: name }, {
-      plane: "XZ", span: ["-1.6 mm", "1.6 mm"],
-      points: [[x("-1.2 mm"), "armFoot"], [x("1.2 mm"), "armFoot"], [x("armKnee"), knee], [x("1 mm"), top], [x("-1 mm"), top], [x("-armKnee"), knee]],
-    });
-    if (b.v("armRise") >= 4)
-      b.prism("Pantograph opening", { cut: name }, { plane: "XZ", span: ["-3 mm", "3 mm"], points: [[x("0 mm"), "armFoot + 0.24 * armRise"], [x("armKnee - 1.7 mm"), knee], [x("0 mm"), "armFoot + 0.76 * armRise"], [x("1.7 mm - armKnee"), knee]] });
-  } else b.box("Pantograph arms", { join: name }, [x("-3.6 mm"), x("3.6 mm")], ["-1.4 mm", "1.4 mm"], ["height + 0.4 mm", "pantographTop - 0.6 mm"]);
-  const bar = "Contact bar";
-  b.prism(bar, { body: bar }, { plane: "XY", span: ["pantographTop - barThickness", "pantographTop"], ...roundRect([x("-1.4 mm"), x("1.4 mm")], ["-pantographWidth / 2", "pantographWidth / 2"], "1.2 mm") });
-  b.combine("Contact bar joined", "join", name, [bar]);
-  if (names[1]) b.mirror("Rear pantographs", [name], "YZ", [names[1]]);
-  b.part(name, {
-    label: "Pantograph", slot: "pantograph", role: "detail", copies: names.slice(1),
-    print: { at: [x("0 mm"), 0, "pantographTop"], down: "Z", supports: "small", note: "Print upside down, on the contact bar." },
+  const names = seats(b, count, foot("printClearance"));
+  const name = names[0]!;
+  b.prism(name, { body: name }, { plane: "XY", span: ["pantographFoot", "height + 0.9 mm"], ...foot("0 mm") });
+  b.derive("armFoot", "height + 0.6 mm", "Lower end of the arms");
+  b.derive("armRise", "pantographTop - 0.8 mm - armFoot", "Height of the arms");
+  b.derive("armKnee", "1.2 mm + min(4.4 mm, 0.5 * armRise)", "How far the knees stand out");
+  const knee = "armFoot + 0.5 * armRise";
+  const top = "armFoot + armRise";
+  b.prism("Pantograph arms", { join: name }, {
+    plane: "XZ", span: ["-1.6 mm", "1.6 mm"],
+    points: [[x("-1.2 mm"), "armFoot"], [x("1.2 mm"), "armFoot"], [x("armKnee"), knee], [x("1 mm"), top], [x("-1 mm"), top], [x("-armKnee"), knee]],
   });
+  if (b.v("armRise") >= 4)
+    b.prism("Pantograph opening", { cut: name }, { plane: "XZ", span: ["-3 mm", "3 mm"], points: [[x("0 mm"), "armFoot + 0.24 * armRise"], [x("armKnee - 1.7 mm"), knee], [x("0 mm"), "armFoot + 0.76 * armRise"], [x("1.7 mm - armKnee"), knee]] });
+  contactBar(b, name, "Contact bar", "0 mm", "1.4 mm");
+  declarePantographs(b, names, x("0 mm"), "Print upside down, on the contact bar.");
+}
+
+/** Lies flat on the roof: a frame with crossed arms inside, and a contact bar across it. */
+function foldedPantographs(b: Builder, count: number): void {
+  b.derive("pantographX", "0.5 * roofEnd", "Position of the pantograph, from the middle");
+  b.derive("frameLong", "min(11 mm, 0.5 * roofEnd - 0.8 mm)", "Half the length of the folded frame");
+  b.derive("frameWide", "min(6 mm, 0.36 * pantographWidth)", "Half the width of the folded frame");
+  b.derive("frameBar", "min(1.7 mm, 0.45 * frameWide)", "Width of the frame's bars");
+  b.derive("pantographFoot", `height - ${drop("roofRadius", "frameWide + printClearance")} - 0.6 mm`, "Underside of the pantograph, let into the roof");
+  b.derive("pantographTop", `height + ${FOLDED_PANTOGRAPH_HEIGHT} mm`, "Top of the contact bar");
+  const outline = (grow: string) => roundRect([x(`-frameLong - ${grow}`), x(`frameLong + ${grow}`)], [`-frameWide - ${grow}`, `frameWide + ${grow}`], `max(0.6 mm, frameBar + ${grow})`);
+  const names = seats(b, count, outline("printClearance"));
+  const name = names[0]!;
+  const z: Span = ["pantographFoot", "height + 1.3 mm"];
+  b.prism(name, { body: name }, { plane: "XY", span: z, ...outline("0 mm") });
+  // Four openings between the frame and the crossed arms
+  const [l, w] = ["frameLong - frameBar", "frameWide - frameBar"];
+  b.derive("armGap", "0.62 * frameBar", "Half the width of the crossed arms, measured along the frame");
+  const slope = `(${l}) / (${w})`;
+  if (b.v(l) >= 2.4 && b.v(w) >= 1.4) {
+    const reach = `(${w}) - 1.4 * armGap / (${slope})`;
+    const long = `(${l}) - 1.4 * armGap`;
+    const cut = ["height - 5 mm", "height + 5 mm"] as Span;
+    for (const [where, sign] of [["front", ""], ["rear", "-1 * "]] as const)
+      b.prism(`Frame opening ${where}`, { cut: name }, { plane: "XY", span: cut, points: [[x(`${sign}(${l})`), `-(${reach})`], [x(`${sign}(${l})`), reach], [x(`${sign}(1.4 * armGap)`), "0 mm"]] });
+    for (const [where, sign] of [["left", ""], ["right", "-1 * "]] as const)
+      b.prism(`Frame opening ${where}`, { cut: name }, { plane: "XY", span: cut, points: [[x(`-(${long})`), `${sign}(${w})`], [x(long), `${sign}(${w})`], [x("0 mm"), `${sign}(1.4 * armGap / (${slope}))`]] });
+  }
+  // Over the crossing, so that the arms show on both sides of it
+  contactBar(b, name, "Contact bar", "0 mm", "1.3 mm");
+  declarePantographs(b, names, x("0 mm"), "Print upside down, on the contact bar.");
+}
+
+/** A bar across the roof with round ends and soft edges. */
+function contactBar(b: Builder, pantograph: string, name: string, at: string, half: string): void {
+  b.prism(name, { body: name }, { plane: "XY", span: [`pantographTop - ${BAR}`, "pantographTop"], ...roundRect([x(`${at} - ${half}`), x(`${at} + ${half}`)], ["-pantographWidth / 2", "pantographWidth / 2"], `0.85 * (${half})`) });
+  b.combine(`${name} joined`, "join", pantograph, [name]);
 }
 
 /** The same outline on the other side of the middle. */
