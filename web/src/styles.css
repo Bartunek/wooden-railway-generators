@@ -160,7 +160,7 @@ h3 { font: 650 15px/1.25 var(--sign); }
 .stage-error { inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(430px, 90%); padding: 20px 24px; background: var(--sheet); border: 1.5px solid var(--bad); pointer-events: auto; color: var(--text); }
 .stage-error div { display: flex; gap: 14px; align-items: center; }
 .rail { width: 180px; height: 10px; border-bottom: 3px solid var(--rule-strong); position: relative; }
-.rail i { position: absolute; width: 34px; height: 10px; border-radius: 3px 3px 0 0; background: var(--ink); animation: ride 1.6s ease-in-out infinite alternate; }
+.rail i { position: absolute; left: 0; bottom: 0; width: 34px; height: 10px; border-radius: 3px 3px 0 0; background: var(--ink); animation: ride 1.6s ease-in-out infinite alternate; }
 @keyframes ride { to { transform: translateX(146px); } }
 
 /* ---------------------------------------------------------------- strip */
