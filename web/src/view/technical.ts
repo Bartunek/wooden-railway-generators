@@ -77,7 +77,7 @@ export class TechnicalScene {
     edge: new LineMaterial({ color: INK, width: 1.35 }),
     outline: new LineMaterial({ color: INK, width: 1.5, outline: true }),
     behind: new LineMaterial({ color: "#8497a3", width: 0.9, dash: 4, behind: true }),
-    cut: new LineMaterial({ color: "#101b22", width: 2.3 }),
+    cut: new LineMaterial({ color: "#101b22", width: 1.9 }),
     track: new LineMaterial({ color: "#a9793f", width: 1.2 }),
     fine: new LineMaterial({ color: "#3f8258", width: 1.3, dash: 7 }),
     near: new LineMaterial({ color: "#9a6400", width: 1.3, dash: 7 }),
@@ -172,7 +172,7 @@ export class TechnicalScene {
         const lit = single && input.highlight.has(n.body.name);
         const paper = input.style !== "shaded";
         const color = new THREE.Color(paper ? PAPER : colorOf(v, n.body.part.slot));
-        if (!paper) color.lerp(new THREE.Color("#ffffff"), 0.2);
+        if (!paper) color.lerp(new THREE.Color("#ffffff"), 0.08);
         if (lit) color.lerp(new THREE.Color("#5aa9dd"), 0.65);
         n.fill.uniforms["color"]!.value = color;
         n.fill.uniforms["shade"]!.value = paper && !lit ? 0 : 1;
@@ -187,6 +187,10 @@ export class TechnicalScene {
         this.#vehicles.delete(id);
       }
     this.#overlay(input, layout);
+  }
+
+  /** Takes over the present line weight. */
+  weigh(): void {
     for (const m of Object.values(this.#lines)) m.scale();
   }
 

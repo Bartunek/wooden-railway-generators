@@ -13,6 +13,13 @@ export interface CameraPose {
   height: number;
 }
 
+export interface Margin {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export type ViewName = "iso" | "front" | "side" | "top";
 export const VIEWS: Record<ViewName, { azimuth: number; elevation: number }> = {
   iso: { azimuth: 135, elevation: 35.264 },
@@ -107,16 +114,29 @@ export class Rig {
     this.perspective.updateMatrixWorld();
   }
 
-  /** The pose that shows the whole box from a direction, with room around it (as fractions of the picture). */
-  frame(box: THREE.Box3, view: { azimuth: number; elevation: number }, aspect: number, room = 0.16, lift = 0): CameraPose {
+  /** The pose that shows the whole box from a direction, inside a picture of this size and clear of its margins. */
+  frame(box: THREE.Box3, view: { azimuth: number; elevation: number }, width: number, height: number, margin: Margin, perspective = false): CameraPose {
     const inverse = orientation(view).invert();
-    const seen = new THREE.Box3();
-    for (let i = 0; i < 8; i++) seen.expandByPoint(new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyQuaternion(inverse));
-    const size = seen.getSize(new THREE.Vector3());
+    const corners = Array.from({ length: 8 }, (_, i) => new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyQuaternion(inverse));
+    let seen = new THREE.Box3().setFromPoints(corners);
     const middle = seen.getCenter(new THREE.Vector3());
-    const height = Math.max(size.y, size.x / aspect, 10) / (1 - 2 * room);
-    middle.y -= height * lift;
-    return { ...view, target: middle.applyQuaternion(inverse.invert()), height };
+    const [w, h] = [Math.max(80, width - margin.left - margin.right), Math.max(80, height - margin.top - margin.bottom)];
+    const scaleOf = (b: THREE.Box3) => Math.max((b.max.y - b.min.y) / h, (b.max.x - b.min.x) / w, 10 / h);
+    let scale = scaleOf(seen);
+    // Near parts look larger in perspective. A few rounds settle the distance.
+    for (let round = 0; perspective && round < 5; round++) {
+      const far = (height * scale) / 2 / Math.tan((FOV / 2) * RAD);
+      seen = new THREE.Box3().setFromPoints(corners.map((c) => {
+        const k = far / Math.max(far * 0.2, far - (c.z - middle.z));
+        return new THREE.Vector3(middle.x + (c.x - middle.x) * k, middle.y + (c.y - middle.y) * k, 0);
+      }));
+      scale = scaleOf(seen);
+      middle.x = (middle.x + seen.min.x + (seen.max.x - seen.min.x) / 2) / 2;
+      middle.y = (middle.y + seen.min.y + (seen.max.y - seen.min.y) / 2) / 2;
+    }
+    middle.x += ((margin.right - margin.left) / 2) * scale;
+    middle.y += ((margin.top - margin.bottom) / 2) * scale;
+    return { azimuth: view.azimuth, elevation: view.elevation, target: middle.applyQuaternion(inverse.invert()), height: height * scale };
   }
 
   orbit(dx: number, dy: number): void {

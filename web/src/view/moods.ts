@@ -27,33 +27,33 @@ export interface Mood {
 
 export const MOODS: Record<MoodName, Mood> = {
   studio: {
-    label: "Studio", note: "Even light on a plain backdrop", background: "#d9ded8", floor: { kind: "paper", color: "#d6dbd5" }, exposure: 0.92,
-    sky: { top: "#ffffff", horizon: "#dfe6ea", floor: "#b9bdb6", power: 0.78 },
+    label: "Studio", note: "Even light on a plain backdrop", background: "#cfd6d0", floor: { kind: "paper", color: "#c3cbc5" }, exposure: 0.92,
+    sky: { top: "#ffffff", horizon: "#dfe6ea", floor: "#b9bdb6", power: 0.66 },
     panels: [
       { azimuth: 132, elevation: 58, width: 46, height: 30, color: "#fff8ee", power: 7 },
       { azimuth: -60, elevation: 24, width: 16, height: 60, color: "#eaf3ff", power: 5 },
       { azimuth: -140, elevation: 16, width: 50, height: 34, color: "#ffffff", power: 1.3 },
     ],
-    key: { azimuth: 132, elevation: 58, spread: 11, color: "#fff6ea", power: 2.1 },
+    key: { azimuth: 132, elevation: 58, spread: 11, color: "#fff6ea", power: 2.6 },
   },
   morning: {
-    label: "Morning table", note: "Low sun through a window onto oak", background: "#e6ddcb", floor: { kind: "wood", color: "#c99f6c" }, exposure: 0.9,
-    sky: { top: "#dbe8f6", horizon: "#f1e6d3", floor: "#a98f6d", power: 0.62 },
+    label: "Morning table", note: "Low sun through a window onto oak", background: "#e6ddcb", floor: { kind: "wood", color: "#d2b084" }, exposure: 0.9,
+    sky: { top: "#dbe8f6", horizon: "#f1e6d3", floor: "#a98f6d", power: 0.72 },
     panels: [
       { azimuth: 76, elevation: 27, width: 15, height: 20, color: "#ffdfae", power: 16 },
       { azimuth: 108, elevation: 27, width: 13, height: 20, color: "#ffdfae", power: 16 },
       { azimuth: -110, elevation: 30, width: 60, height: 40, color: "#cfe0f5", power: 1 },
     ],
-    key: { azimuth: 92, elevation: 29, spread: 3.2, color: "#ffd9a3", power: 3.8 },
+    key: { azimuth: 92, elevation: 29, spread: 3.2, color: "#ffe0b5", power: 3.6 },
   },
   lamp: {
-    label: "Evening lamp", note: "A warm lamp in a dark room", background: "#23302f", floor: { kind: "wood", color: "#76512f" }, exposure: 1.05,
-    sky: { top: "#46606b", horizon: "#2b3a40", floor: "#2a201a", power: 0.55 },
+    label: "Evening lamp", note: "A warm lamp in a dark room", background: "#23302f", floor: { kind: "wood", color: "#6e5340" }, exposure: 1.15,
+    sky: { top: "#46606b", horizon: "#2b3a40", floor: "#2a201a", power: 0.95 },
     panels: [
-      { azimuth: 150, elevation: 64, width: 26, height: 26, color: "#ffc68a", power: 17 },
+      { azimuth: 150, elevation: 64, width: 26, height: 26, color: "#ffd0a0", power: 15 },
       { azimuth: -40, elevation: 20, width: 26, height: 34, color: "#7fa9c9", power: 2.6 },
     ],
-    key: { azimuth: 150, elevation: 62, spread: 6, color: "#ffc58c", power: 3.6 },
+    key: { azimuth: 150, elevation: 62, spread: 6, color: "#ffd2a6", power: 3.3 },
   },
 };
 

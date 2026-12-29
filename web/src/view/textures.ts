@@ -48,6 +48,30 @@ export interface WoodTextures {
   paint: THREE.Texture;
 }
 
+/** A table top of glued boards: one tile is 640 mm. */
+let boards: THREE.Texture | null = null;
+export function tableTexture(): THREE.Texture {
+  if (boards) return boards;
+  const size = 1024;
+  const [a, b, c] = [noise(5), noise(29), noise(53)];
+  const data = new Uint8ClampedArray(size * size * 4);
+  const count = 8;
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const board = Math.floor((y / size) * count);
+      const inside = ((y / size) * count) % 1;
+      const u = (x / size + board * 0.37) % 1;
+      const v = y / size + (a(u * 3, board * 5 + inside * 2, 3, 64) - 0.5) * 0.03;
+      const figure = a(u * 4, v * 60, 4, 60);
+      const streak = b(u * 10, v * 260, 10, 260);
+      const pore = c(u * 80, v * 512, 80, 512);
+      const seam = Math.min(inside, 1 - inside) < 0.012 ? 0.2 : 0;
+      const shade = 0.97 - 0.09 * b(board, 7, 64, 64) - 0.1 * figure - 0.08 * streak - 0.05 * pore - seam;
+      data.set([255 * shade, 255 * (shade - 0.012), 255 * (shade - 0.03), 255], (y * size + x) * 4);
+    }
+  return (boards = texture(data, size, 640, true));
+}
+
 let made: WoodTextures | null = null;
 
 export function woodTextures(): WoodTextures {

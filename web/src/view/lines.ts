@@ -95,8 +95,9 @@ const quad = new THREE.PlaneGeometry(1, 2).translate(0.5, 0, 0);
 
 export function lineGeometry(ends: Float32Array, normals?: Silhouettes["normals"]): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry();
-  g.setIndex(quad.getIndex());
-  g.setAttribute("position", quad.getAttribute("position"));
+  // Own copies: disposing one geometry frees its buffers, also shared ones.
+  g.setIndex(quad.getIndex()!.clone());
+  g.setAttribute("position", quad.getAttribute("position").clone());
   const pair = (array: Float32Array, a: string, b: string) => {
     const buffer = new THREE.InstancedInterleavedBuffer(array, 6);
     g.setAttribute(a, new THREE.InterleavedBufferAttribute(buffer, 3, 0));

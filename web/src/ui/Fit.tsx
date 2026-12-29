@@ -5,6 +5,7 @@ import { evaluateConsist, measure, type ConsistHint, type Hint, type Severity } 
 import type { ConsistSpec, TrainSpec } from "../../../shared/spec.ts";
 import * as app from "../state/app.ts";
 import * as doc from "../state/doc.ts";
+import { keepMeasured, measuredHeight } from "../state/measured.ts";
 import { check as checkSpec, readNumber, showNumber, verdictOf, type Check } from "../state/fit.ts";
 import { Icon } from "./icons.tsx";
 import { IssueNote } from "./Param.tsx";
@@ -70,10 +71,11 @@ function MagnetHeight({ spec, train }: { spec: TrainSpec; train: ConsistSpec }) 
   const usable = centre !== null && centre >= def.min && centre <= def.max;
   const couplers = train.vehicles.filter((v) => v.options.coupler !== "none").length;
   if (spec.options.coupler === "none") return null;
+  const settled = !magnetIsGuess(spec);
   return (
     <section className="measure" aria-labelledby="measure-title">
-      <h3 id="measure-title"><Icon name="ruler" />Measure the magnet height first</h3>
-      <p>Nobody has published this size. Sources give {showNumber(q.min)} to {showNumber(q.max)} mm, and this app starts at {showNumber(q.nominal)}. If it is wrong, your train may not couple with bought wagons. Now: <strong>{showNumber(spec.params.couplerHeight)} mm</strong>.</p>
+      <h3 id="measure-title"><Icon name="ruler" />{settled ? "Magnet height as you measured it" : "Measure the magnet height first"}</h3>
+      <p>{settled ? "You measured this on your own wagon." : "Nobody has published this size."} Sources give {showNumber(q.min)} to {showNumber(q.max)} mm, and this app starts at {showNumber(q.nominal)}. If it is wrong, your train may not couple with bought wagons. Now: <strong>{showNumber(spec.params.couplerHeight)} mm</strong>.</p>
       <svg viewBox="0 0 300 104" role="img" aria-label="A bought wagon on a flat table. Measure from the table to the lower and the upper edge of the magnet.">
         <path className="table" d="M6 88h288" />
         <path className="wagon" d="M14 28h176v36H14zM34 64h150v6H34z" />
@@ -90,6 +92,7 @@ function MagnetHeight({ spec, train }: { spec: TrainSpec; train: ConsistSpec }) 
         <label>Lower edge <span className="number"><input type="text" inputMode="decimal" value={low} onChange={(e) => setLow(e.target.value)} /><span>mm</span></span></label>
         <label>Upper edge <span className="number"><input type="text" inputMode="decimal" value={high} onChange={(e) => setHigh(e.target.value)} /><span>mm</span></span></label>
         <button type="button" className="button" disabled={!usable} onClick={() => {
+          keepMeasured(centre!);
           app.change((d) => ({ ...d, train: { ...d.train, vehicles: d.train.vehicles.map((v) => (v.options.coupler === "none" ? v : { ...v, params: { ...v.params, couplerHeight: centre! } })) } }));
           app.notify("info", `Magnet centre set to ${showNumber(centre!)} mm on ${couplers === 1 ? "this vehicle" : `all ${couplers} vehicles`}.`, [], true);
         }}>{usable ? `Use ${showNumber(centre)} mm${couplers > 1 ? " for the whole train" : ""}` : "Use this height"}</button>
@@ -121,13 +124,17 @@ function HintGroups({ hints, spec }: { hints: (Hint | ConsistHint)[]; spec?: Tra
   });
 }
 
+/** Until someone measures a real wagon, or moves the height away from that measurement. */
+export const magnetIsGuess = (spec: TrainSpec): boolean => spec.options.coupler !== "none" && measuredHeight() !== spec.params.couplerHeight;
+
 export function Verdict({ check, onOpen }: { check: Check; onOpen?: () => void }) {
   const { icon, word, state } = VERDICT[check.verdict];
   const count = (s: Severity) => check.hints.filter((h) => h.severity === s).length;
   const [bad, warn, near] = [count("bad"), count("warn"), count("near")];
   const text = check.verdict === "impossible" ? check.issues[0]!.message
     : [bad && `${bad} ${bad === 1 ? "problem" : "problems"}`, warn && `${warn} to check`, near && `${near} close to standard`].filter(Boolean).join(", ") || "All sizes suit bought parts";
-  const inside = <><Icon name={icon} size={22} /><span><strong>{word}</strong><small>{text}</small></span></>;
+  const guess = check.verdict !== "impossible" && magnetIsGuess(check.spec);
+  const inside = <><Icon name={icon} size={22} /><span><strong>{word}</strong><small>{text}{guess && ". Magnet height is still a guess"}</small></span></>;
   return onOpen ? <button type="button" className={cx("verdict", `is-${state}`)} data-verdict={check.verdict} onClick={onOpen}>{inside}<Icon name="right" size={16} /></button> : <div className={cx("verdict", `is-${state}`)} data-verdict={check.verdict}>{inside}</div>;
 }
 

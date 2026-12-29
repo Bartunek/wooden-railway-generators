@@ -40,7 +40,7 @@ export function vehicleDims(spec: TrainSpec, view: ViewName | null, azimuth: num
       ...(coupled ? [dim("body", "bodyLength", "body", p.bodyLength, [-B, 0, p.deckHeight], [B, 0, p.deckHeight], down, under, 1)] : []),
       dim("length", "bodyLength", coupled ? "over couplers" : "length", m.totalLength, [-L, 0, coupled ? p.couplerHeight : p.deckHeight], [L, 0, coupled ? p.couplerHeight : p.deckHeight], down, under, coupled ? 2 : 1),
       dim("wheel", "wheelDiameter", "wheel", p.wheelDiameter, [-wb, 0, 0], [-wb, 0, p.wheelDiameter], [-1, 0, 0], side, 0),
-      dim("height", m.highestParam, "overall height", H, [0, 0, 0], [0, 0, H], [-1, 0, 0], side, 1),
+      dim("height", m.highestParam, "overall height", H, [-wb, 0, 0], [0, 0, H], [-1, 0, 0], side, 1),
       ...(coupled ? [dim("coupler", "couplerHeight", "magnet centre", p.couplerHeight, [L, 0, 0], [L, 0, p.couplerHeight], [1, 0, 0], side, 0)] : []),
       dim("deck", "deckHeight", "deck", p.deckHeight, [B, 0, 0], [B, 0, p.deckHeight], [1, 0, 0], side, 1),
     ];
@@ -51,8 +51,8 @@ export function vehicleDims(spec: TrainSpec, view: ViewName | null, azimuth: num
       dim("gauge", "gauge", "gauge", p.gauge, [0, -p.gauge / 2, 0], [0, p.gauge / 2, 0], down, under, 0),
       dim("width", "bodyWidth", "width", p.bodyWidth, [0, -W, p.deckHeight], [0, W, p.deckHeight], down, under, 1),
       dim("wheel", "wheelDiameter", "wheel", p.wheelDiameter, [0, -p.gauge / 2, 0], [0, -p.gauge / 2, p.wheelDiameter], [0, -1, 0], side, 0),
-      dim("height", m.highestParam, "overall height", H, [0, 0, 0], [0, 0, H], [0, -1, 0], side, 1),
-      ...(coupled ? [dim("coupler", "couplerHeight", "magnet centre", p.couplerHeight, [L, 0, 0], [L, 0, p.couplerHeight], [0, 1, 0], side, 0)] : []),
+      dim("height", m.highestParam, "overall height", H, [0, -p.gauge / 2, 0], [0, 0, H], [0, -1, 0], side, 1),
+      ...(coupled ? [dim("coupler", "couplerHeight", "magnet centre", p.couplerHeight, [L, p.gauge / 2, 0], [L, 0, p.couplerHeight], [0, 1, 0], side, 0)] : []),
       dim("tread", "wheelWidth", "tread", p.wheelWidth, [0, (p.gauge - p.wheelWidth) / 2, p.wheelDiameter / 2], [0, (p.gauge + p.wheelWidth) / 2, p.wheelDiameter / 2], [0, 0, 1], H, 0),
     ];
   }

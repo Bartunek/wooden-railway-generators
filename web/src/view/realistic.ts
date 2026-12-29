@@ -7,6 +7,7 @@ import { colorOf, type ShownVehicle, type ViewInput } from "./input.ts";
 import type { Layout } from "./layout.ts";
 import { realMaterial } from "./materials.ts";
 import { direction, environment, MOODS, skyLight, type Mood, type MoodName } from "./moods.ts";
+import { tableTexture } from "./textures.ts";
 import { TRACK_BOTTOM, trackObject } from "./track.ts";
 
 /** Part of the sky's light that reaches every corner; the rest comes from the sampled sky, with shadows. */
@@ -137,16 +138,15 @@ export class RealisticScene {
     const m = this.#floor.material;
     const wood = mood.floor.kind === "wood";
     if (m.userData["mood"] === name) return;
-    const [source] = realMaterial(wood ? "wood" : "rubber", mood.floor.color);
-    m.copy(source!);
-    m.roughness = wood ? 0.5 : 0.95;
+    m.color.set(mood.floor.color);
+    m.map = wood ? tableTexture() : null;
+    m.roughness = wood ? 0.42 : 0.95;
+    m.specularIntensity = wood ? 0.7 : 0.2;
     m.userData["mood"] = name;
     m.needsUpdate = true;
-    source!.dispose();
-    // Boards of a table are larger than those of a toy.
     const uv = this.#floor.geometry.getAttribute("uv");
     const p = this.#floor.geometry.getAttribute("position");
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / 3.4, p.getY(i) / 3.4);
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i), p.getY(i));
     uv.needsUpdate = true;
   }
 

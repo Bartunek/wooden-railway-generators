@@ -7,7 +7,7 @@ import * as doc from "../state/doc.ts";
 import { check, readNumber } from "../state/fit.ts";
 import { Icon } from "./icons.tsx";
 import { viewerRef } from "./Stage.tsx";
-import { trainVerdict } from "./Fit.tsx";
+import { magnetIsGuess, trainVerdict } from "./Fit.tsx";
 import { cx, VERDICT } from "./words.ts";
 
 export function Modal({ title, onClose, children, wide = false }: { title: string; onClose(): void; children: ReactNode; wide?: boolean }) {
@@ -131,7 +131,7 @@ export function ExportDialog() {
               {now.options.length > 0 && <fieldset disabled={job !== null} key={now.target}><legend>Settings</legend><div className="fields">{now.options.map((o) => <OptionField key={o.key} option={o} value={set[o.key]} onChange={(v) => { reset(); setOptions({ ...options, [now.target]: { ...options[now.target], [o.key]: v } }); }} />)}</div></fieldset>}
               {issues.length > 0 ? <div className="note bad" role="alert"><Icon name="bad" size={16} /><p>This cannot be built yet. {issues[0]}</p></div>
                 : verdict !== "fits" && <div className="note warn"><Icon name="warn" size={16} /><p>{VERDICT[verdict].word}: some sizes may not suit bought parts. You can export anyway.</p><button type="button" className="fix" onClick={() => app.set({ dialog: null, tab: "fit" })}>See why</button></div>}
-              <div className="note near"><Icon name="ruler" size={16} /><p>Have you measured the magnet height on a bought wagon? It is the least certain size.</p></div>
+              {scope.some(magnetIsGuess) && <div className="note near"><Icon name="ruler" size={16} /><p>Have you measured the magnet height on a bought wagon? It is the least certain size.</p><button type="button" className="fix" onClick={() => app.set({ dialog: null, tab: "fit" })}>How to</button></div>}
               <div aria-live="polite">
                 {done && <div className="note match" data-testid="export-done"><Icon name="ok" size={16} /><p>Saved <strong>{done.name}</strong> ({done.size > 1e6 ? `${(done.size / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(done.size / 1e3))} kB`}) to your downloads.</p></div>}
                 {done?.warnings.map((w) => <div key={w} className="note warn"><Icon name="warn" size={16} /><p>{w}</p></div>)}

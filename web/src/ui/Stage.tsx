@@ -51,6 +51,12 @@ export function Stage({ onThumbs }: { onThumbs(thumbs: Record<string, string>): 
         onView: setNamed,
         onPickVehicle: (i) => app.selectVehicle(i),
         onPickParam: goToParam,
+        bars: () => {
+          const stage = canvas.current!.closest(".stage")!;
+          const all = stage.getBoundingClientRect();
+          const box = (name: string) => stage.querySelector(name)?.getBoundingClientRect();
+          return { top: Math.max(...[".stage-top", ".stage-views"].map((n) => (box(n)?.bottom ?? all.top) - all.top)), bottom: Math.max(...[".stage-tools", ".title-block"].map((n) => all.bottom - (box(n)?.top ?? all.bottom))) };
+        },
         onLost: () => setFailed("The graphics card stopped the 3D view. Reload the page to start it again. Your train is saved."),
       });
     } catch {

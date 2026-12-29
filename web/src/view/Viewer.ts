@@ -8,7 +8,7 @@ import { drawDims, drawNote, INK, type Frame, type Label } from "./drawDims.ts";
 import type { ViewInput } from "./input.ts";
 import { layOut, type Layout } from "./layout.ts";
 import { lineFrame } from "./lines.ts";
-import { FOV, namedView, orientation, Rig, VIEWS, type ViewName } from "./rig.ts";
+import { FOV, namedView, orientation, Rig, VIEWS, type Margin, type ViewName } from "./rig.ts";
 import { Accumulator, RealisticScene } from "./realistic.ts";
 import { TechnicalScene } from "./technical.ts";
 
@@ -17,6 +17,8 @@ export interface ViewerEvents {
   onPickVehicle(index: number): void;
   onPickParam(key: string): void;
   onLost(): void;
+  /** CSS pixels at the top and the bottom that buttons cover. */
+  bars(): { top: number; bottom: number };
 }
 export interface PictureOptions {
   width: number;
@@ -48,6 +50,9 @@ export class Viewer {
   #busy = false;
   #loop = 0;
   #framed = "";
+  /** The user has not turned or moved the picture since it was last fitted. */
+  #auto = true;
+  #around = "";
   #view: ViewName | null | undefined = undefined;
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLCanvasElement, events: ViewerEvents) {
@@ -88,8 +93,7 @@ export class Viewer {
     this.layout = input.scope === "vehicle"
       ? { vehicles: input.vehicles.map(() => ({ pose: { x: 0, y: 0, angle: 0 }, offset: 0 })), track: straightUnder(specs[0]) }
       : layOut(specs, input.shape);
-    lineFrame.ratio = this.renderer.getPixelRatio();
-    this.technical.update(input, this.layout, lineFrame.ratio);
+    this.technical.update(input, this.layout, this.renderer.getPixelRatio());
     this.realistic.update(input, this.layout);
     this.rig.reach = 200 + this.layout.track.reduce((sum, t) => sum + t.length, 0);
     const box = this.box();
@@ -101,6 +105,10 @@ export class Viewer {
       this.#framed = what;
       this.fit(first ? 0 : 450, first ? { azimuth: 142, elevation: 20 } : undefined);
     }
+    // Things that need more or less room around the vehicle. Changing the kind of picture keeps the camera.
+    const around = JSON.stringify([input.dimensions, input.clearance, input.explode > 0]);
+    if (this.#around !== around && this.#around !== "" && this.#auto) requestAnimationFrame(() => this.#auto && this.input && this.fit(250));
+    this.#around = around;
     this.refresh();
   }
 
@@ -115,17 +123,37 @@ export class Viewer {
       for (const px of [b.min.x, b.max.x]) for (const py of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z])
         box.expandByPoint(toWorld([x + px * Math.cos(angle) - py * Math.sin(angle), y + px * Math.sin(angle) + py * Math.cos(angle), z]));
     }
-    if (input.explode > 0 && input.scope === "vehicle") box.expandByVector(new THREE.Vector3(30, 34, 22).multiplyScalar(input.explode));
+    if (input.clearance && input.mode === "technical" && input.scope === "vehicle") {
+      const [x, y] = [box.max.x + 6, COMPAT.tunnelArchRadius.nominal];
+      box.expandByPoint(new THREE.Vector3(-x, -9, -y)).expandByPoint(new THREE.Vector3(x, COMPAT.bridgeAboveGrooveFloor.nominal, y));
+    }
+    if (input.explode > 0 && input.scope === "vehicle") box.expandByVector(new THREE.Vector3(30, 38, 22).multiplyScalar(input.explode));
     return box;
   }
 
   fit(ms: number, view: { azimuth: number; elevation: number } = this.rig.pose): void {
     const box = this.box();
     if (!box) return;
-    const technical = this.input!.mode === "technical";
-    const room = technical ? (this.input!.dimensions ? 0.2 : 0.13) : 0.15;
-    this.rig.go(this.rig.frame(box, { azimuth: view.azimuth, elevation: view.elevation }, this.aspect, room, technical ? 0.02 : 0), ms);
+    this.rig.go(this.rig.frame(box, view, this.#width, this.#height, this.#margin(namedView(view)), this.input!.mode === "realistic"), ms);
+    this.#auto = true;
     this.refresh();
+  }
+
+  /** Room for the buttons on the picture, and for dimensions around the drawing. */
+  #margin(view: ViewName | null): Margin {
+    const input = this.input!;
+    const bars = this.#events.bars();
+    const m = { top: bars.top + 24, bottom: bars.bottom + 24, left: 48, right: 48 };
+    if (input.mode === "realistic") return { ...m, top: bars.top + 10, bottom: bars.bottom + 10 };
+    if (input.scope === "train") return { ...m, top: m.top + 22, bottom: m.bottom + (input.dimensions ? 24 : 0) };
+    if (input.dimensions && input.explode === 0) {
+      m.bottom += view === "side" ? 74 : view === null || view === "iso" ? 22 : 48;
+      if (view === "front") m.top += 26;
+      m.left += 34;
+      m.right += 34;
+    }
+    if (input.clearance && view === "front") m.right += 84;
+    return m;
   }
 
   look(view: ViewName, ms: number): void {
@@ -191,6 +219,9 @@ export class Viewer {
     const input = this.input!;
     this.rig.apply(width / height);
     lineFrame.size.value.set(width * ratio, height * ratio);
+    // Lines get finer when a whole train is small in the picture.
+    lineFrame.ratio = ratio * Math.max(0.5, Math.min(1, height / this.rig.pose.height / 3.4));
+    this.technical.weigh();
     this.technical.aim(input, new THREE.Vector3(0, 0, 1).applyQuaternion(orientation(this.rig.pose)));
     const background = this.technical.scene.background;
     if (transparent) this.technical.scene.background = null;
@@ -275,7 +306,6 @@ export class Viewer {
         const over = document.createElement("canvas");
         over.width = width;
         over.height = height;
-        lineFrame.ratio = ratio;
         this.technical.update(this.input!, this.layout, ratio);
         this.#drawTechnical(width / ratio, height / ratio, ratio, over.getContext("2d")!, transparent);
         ctx.drawImage(this.#canvas, 0, 0);
@@ -310,7 +340,7 @@ export class Viewer {
     scene.update({ ...this.input!, mode: "realistic", scope: "vehicle", vehicles: [vehicle], hidden: new Set(), track: false, mood: "studio" }, { vehicles: [{ pose: { x: 0, y: 0, angle: 0 }, offset: 0 }], track: [] });
     const rig = new Rig();
     const { min, max } = vehicle.model.box;
-    rig.go(rig.frame(new THREE.Box3().setFromPoints([toWorld(min.toArray()), toWorld(max.toArray())]), { azimuth: 150, elevation: 14 }, width / height, 0.05), 0);
+    rig.go(rig.frame(new THREE.Box3().setFromPoints([toWorld(min.toArray()), toWorld(max.toArray())]), { azimuth: 150, elevation: 14 }, width, height, { top: 7, bottom: 7, left: 7, right: 7 }), 0);
     rig.apply(width / height);
     average.size(width, height);
     average.count = 0;
@@ -364,6 +394,7 @@ export class Viewer {
       } else if (pan) this.rig.pan(dx, dy, this.#height);
       else if ((moved += Math.abs(dx) + Math.abs(dy)) > 3) this.rig.orbit(dx, dy);
       points.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+      if (moved > 3 || pan) this.#auto = false;
       this.refresh();
     });
     const up = (e: PointerEvent) => {
@@ -376,6 +407,7 @@ export class Viewer {
       e.preventDefault();
       const size = e.deltaMode === 1 ? 24 : 1;
       this.rig.zoom(Math.exp(Math.max(-120, Math.min(120, e.deltaY * size)) * 0.0016), e.offsetX / this.#height - this.aspect / 2, 0.5 - e.offsetY / this.#height);
+      this.#auto = false;
       this.refresh();
     }, false);
     on("dblclick", () => this.fit(300));
@@ -390,6 +422,7 @@ export class Viewer {
       };
       if (e.ctrlKey || e.metaKey || e.altKey || !act[e.key]) return;
       e.preventDefault();
+      this.#auto = false;
       act[e.key]!();
       this.refresh();
     }, false);

@@ -130,12 +130,14 @@ export function layOut(specs: TrainSpec[], shape: TrackShape): Layout {
     }
   }
   const vehicles = placeTrain(specs, path, lead);
-  const xs = vehicles.map((v) => v.pose.x);
-  const ys = vehicles.map((v) => v.pose.y);
-  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  // Turned so that the train as a whole points forward.
+  const turn = -Math.atan2(vehicles[0]!.pose.y - vehicles.at(-1)!.pose.y + Math.sin(vehicles[0]!.pose.angle), vehicles[0]!.pose.x - vehicles.at(-1)!.pose.x + Math.cos(vehicles[0]!.pose.angle));
+  const turned = (p: Pose): Pose => ({ x: p.x * Math.cos(turn) - p.y * Math.sin(turn), y: p.x * Math.sin(turn) + p.y * Math.cos(turn), angle: p.angle + turn });
+  const poses = vehicles.map((v) => turned(v.pose));
+  const middle = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2;
+  const [cx, cy] = [middle(poses.map((p) => p.x)), middle(poses.map((p) => p.y))];
   const shift = (p: Pose): Pose => ({ ...p, x: p.x - cx, y: p.y - cy });
-  return { vehicles: vehicles.map((v) => ({ ...v, pose: shift(v.pose) })), track: track.map((t) => ({ ...t, start: shift(t.start) })) };
+  return { vehicles: vehicles.map((v, i) => ({ ...v, pose: shift(poses[i]!) })), track: track.map((t) => ({ ...t, start: shift(turned(t.start)) })) };
 }
 
 export function fillStraights(needed: number): number[] {
