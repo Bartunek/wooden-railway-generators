@@ -11,7 +11,7 @@ import { longestAxis, mapBox } from "../src/model3d/uv.ts";
 import { check, nearestValid, readNumber } from "../src/state/fit.ts";
 import { applyPalette, PALETTES } from "../src/state/palettes.ts";
 import { groupsOf } from "../src/ui/groups.ts";
-import { spreadBadges } from "../src/view/drawDims.ts";
+import { drawDims, spreadBadges } from "../src/view/drawDims.ts";
 import { trainDims, vehicleDims } from "../src/view/dims.ts";
 import { endHalfWidth, endRounding, fillStraights, layOut } from "../src/view/layout.ts";
 import { namedView, orientation, Rig, VIEWS } from "../src/view/rig.ts";
@@ -156,6 +156,29 @@ describe("dimensions", () => {
     const { vehicles } = layOut(train, "straight");
     expect(d!.b[0]).toBeCloseTo(vehicles[0]!.pose.x + measure(train[0]!).totalLength / 2);
     expect(d!.a[0]).toBeCloseTo(vehicles[3]!.pose.x - measure(train[3]!).totalLength / 2);
+  });
+});
+
+describe("dimension texts", () => {
+  /** Draws without a screen: 8 pixels per letter. */
+  const draw = (width: number, height: number, scale: number, view: "side" | "front") => {
+    const ctx = new Proxy({}, { get: (_, key) => (key === "measureText" ? (t: string) => ({ width: 8 * t.length }) : () => undefined), set: () => true }) as CanvasRenderingContext2D;
+    const project = ([x, y, z]: [number, number, number]) => ({ x: width / 2 + (view === "side" ? -x : y) * scale, y: height * 0.7 - z * scale });
+    return drawDims(ctx, vehicleDims(specFromPreset("steam-fern"), view, 180, false), { width, height, project, free: { left: 0, top: 0, right: width, bottom: height } }, null);
+  };
+  it("stand between their arrows when there is room, also in neighbouring rows", () => {
+    const labels = draw(1000, 700, 7, "side");
+    const middle = (id: string) => { const l = labels.find((x) => x.id === id)!; return l.x + l.w / 2; };
+    for (const id of ["wheelbase", "body", "length"]) expect(middle(id), id).toBeCloseTo(500);
+    const deck = labels.find((l) => l.id === "deck")!;
+    expect(deck.y + deck.h / 2).toBeCloseTo(490 - (23 * 7) / 2);
+  });
+  it("stay in the free part of a small picture and off each other", () => {
+    for (const view of ["side", "front"] as const)
+      for (const l of draw(374, 420, 2.4, view)) {
+        expect(l.y, l.id).toBeGreaterThanOrEqual(0);
+        expect(l.y + l.h, l.id).toBeLessThanOrEqual(420);
+      }
   });
 });
 

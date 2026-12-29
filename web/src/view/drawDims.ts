@@ -22,6 +22,9 @@ export interface Label {
 export const INK = { line: "#3c5566", text: "#17364f", soft: "#4d6472", strong: "#a92f22", paper: "#fbfcf9" };
 const FONT = '"National Park Variable", sans-serif';
 
+/** Do the texts touch? The boxes are a little larger than the texts, and rows of dimensions stand close together. */
+const overlap = (a: Label, b: Label, loose = 4): boolean => a.x + loose < b.x + b.w && b.x + loose < a.x + a.w && a.y + loose < b.y + b.h && b.y + loose < a.y + a.h;
+
 export function drawDims(ctx: CanvasRenderingContext2D, dims: Dim[], frame: Frame, active: string | null): Label[] {
   const labels: Label[] = [];
   // Text goes on last, so that no line runs through it.
@@ -90,7 +93,7 @@ export function drawDims(ctx: CanvasRenderingContext2D, dims: Dim[], frame: Fram
       ...(!tight && total <= span - 18 ? [{ at: between, total }] : []), ...ends.map((end) => ({ at: past(end, total), total })),
     ]);
     const { free } = frame;
-    const fits = (b: Label) => b.x >= free.left && b.y >= free.top && b.x + b.w <= free.right && b.y + b.h <= free.bottom && !labels.some((o) => b.x < o.x + o.w && o.x < b.x + b.w && b.y < o.y + o.h && o.y < b.y + b.h);
+    const fits = (b: Label) => b.x >= free.left && b.y >= free.top && b.x + b.w <= free.right && b.y + b.h <= free.bottom && !labels.some((o) => overlap(b, o));
     const chosen = places.find((x) => fits(boxAt(x.at, x.total))) ?? places.at(-1)!;
     const { at: middle, total } = chosen;
     const caption = total > wide;
