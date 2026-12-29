@@ -27,9 +27,10 @@ test("a stored train with values outside today's limits comes back as it was, an
   await page.getByRole("button", { name: "Bring it into range" }).click();
   await expect(page.locator(".notice")).toContainText("Vehicle 1: Edge rounding from 3 to");
   await expect(page.locator("[data-verdict]")).not.toHaveAttribute("data-verdict", "impossible");
-  await ready(page);
   await page.locator(".notice").getByRole("button", { name: "Undo" }).click();
   await expect(number(page, "edgeRadius")).toHaveValue("3");
+  await page.getByRole("button", { name: "Bring it into range" }).click();
+  await ready(page);
 });
 
 test("an opened file is treated the same way, also with keys this version does not know", async ({ page }) => {

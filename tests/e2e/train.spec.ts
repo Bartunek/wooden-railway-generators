@@ -9,7 +9,7 @@ test("composes a train and shows it on every track", async ({ page }) => {
   expect(await names(page)).toEqual(["Fern", "Orchard", "Milk Run"]);
   await expect(page.locator(".train-length")).toContainText("271 mm");
   for (const track of ["Small curve", "Large curve", "Straight"]) {
-    await page.getByRole("button", { name: track }).click();
+    await page.getByRole("button", { name: track, exact: true }).click();
     await expectPicture(page);
   }
   await page.getByRole("button", { name: "Move forward in the train" }).click();
@@ -29,7 +29,7 @@ test("vehicles can be added faster than they are built", async ({ page }) => {
   await page.locator('[data-preset="hopper-colliery"]').click();
   await page.locator('[data-add="tender-old-copper"]').click();
   await page.locator('[data-add="gondola-barrel"]').click();
-  await page.getByRole("button", { name: "Small curve" }).click();
+  await page.getByRole("button", { name: "Small curve", exact: true }).click();
   await ready(page);
   await expect(page.locator(".wagon-button img")).toHaveCount(3);
   await expectPicture(page);
@@ -99,7 +99,7 @@ test("holds at most 20 vehicles", async ({ page }) => {
   for (let i = 1; i < 20; i++) await duplicate.click();
   await expect(duplicate).toBeDisabled();
   await expect(page.locator('[data-add="boxcar-orchard"]')).toBeDisabled();
-  await page.getByRole("button", { name: "Small curve" }).click();
+  await page.getByRole("button", { name: "Small curve", exact: true }).click();
   await ready(page);
   await expectPicture(page);
 });

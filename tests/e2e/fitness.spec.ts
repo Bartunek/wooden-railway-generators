@@ -55,7 +55,7 @@ test("the train shows its length, and how much track it covers in a curve", asyn
   await open(page);
   await page.locator('[data-add="boxcar-orchard"]').click();
   await expect(page.locator(".train-length")).toContainText("181 mm");
-  await page.getByRole("button", { name: "Small curve" }).click();
+  await page.getByRole("button", { name: "Small curve", exact: true }).click();
   await expect(page.locator(".train-length")).toContainText("181 mm");
   const vehicles = ["steam-fern", "boxcar-orchard"].map(specFromPreset);
   await expect(page.locator(".train-length")).toContainText(`${Number(layOut(vehicles, "small").length.toFixed(1))} mm of track in this curve`);
