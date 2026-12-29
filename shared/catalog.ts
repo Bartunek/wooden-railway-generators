@@ -484,6 +484,7 @@ const list: Archetype[] = [
     label: "Streamliner", kind: "loco",
     description: "Fast train with a long sloping nose and a tapered tail.",
     defaults: { ...LOCO, height: 45, cornerRadius: 6 },
+    least: { height: 31 },
     params: {
       noseLength: mm("Nose length", "Shape", [8, 26, 60], "Length of the sloping nose."),
       noseAngle: deg("Nose angle", "Shape", [10, 30, 75], "Slope of the nose from the horizontal. Smaller looks faster."),
@@ -552,6 +553,7 @@ const list: Archetype[] = [
     label: "Tender", kind: "wagon",
     description: "Coal or wood tender that follows a steam locomotive.",
     defaults: { ...WAGON, bodyLength: 60, height: 40 },
+    least: { height: 27 },
     params: {
       wallThickness,
       tankLength: mm("Water tank length", "Shape", [6, 16, 60], "Closed tank at the rear of the tender."),
@@ -608,6 +610,7 @@ const list: Archetype[] = [
     label: "Gondola", kind: "wagon",
     description: "Open wagon with walls, for loose loads.",
     defaults: { ...WAGON, height: 38 },
+    least: { height: 25 },
     params: {
       wallThickness,
       wallAngle: deg("Wall angle", "Shape", [60, 90, 90], "Slope of the inner side walls from the horizontal. 90 is upright."),
@@ -708,6 +711,7 @@ const list: Archetype[] = [
     label: "Hopper wagon", kind: "wagon",
     description: "Tall wagon with sloping ends that funnel the load.",
     defaults: { ...WAGON, height: 44 },
+    least: { height: 31 },
     params: {
       hopperAngle: deg("Hopper angle", "Shape", [30, 60, 75], "Slope of the funnel ends from the horizontal."),
       rimHeight: mm("Upright rim height", "Shape", [3, 8, 24], "Upright part of the walls above the slopes."),
@@ -738,6 +742,7 @@ const list: Archetype[] = [
     label: "Passenger coach", kind: "wagon",
     description: "Coach with a row of windows and an arched roof.",
     defaults: WAGON,
+    least: { height: 33 },
     params: {
       wallThickness,
       roofRadius: roofRadius(35),

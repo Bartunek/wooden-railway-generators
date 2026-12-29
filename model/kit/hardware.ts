@@ -34,16 +34,21 @@ export function countersink(b: Builder, name: string, target: string, head: Expr
   b.cone(`${name} countersink`, { cut: target }, { base: step(into, head, "-0.5 mm"), axis: into, r: "screwHole / 2 + screwHeadHeight + 0.5 mm", top: "screwHole / 2", h: "screwHeadHeight + 0.5 mm" });
 }
 
-/** Lines up two parts that meet at the plane z: a socket in each and a loose dowel between them. */
-export function dowelJoint(b: Builder, name: string, lower: string, upper: string, [x, y, z]: Expr3): void {
+/**
+ * Lines up two parts that meet at the plane z: a socket in each and a loose dowel between them. `above` is the socket's
+ * depth in a thin upper part; the lower socket is then deeper, because all dowels are equally long.
+ */
+export function dowelJoint(b: Builder, name: string, lower: string, upper: string, [x, y, z]: Expr3, above: Expr = "dowelDepth"): void {
   const body = `Dowel ${b.dowels.length + 1}`;
-  b.cylinder(`${name} socket, lower`, { cut: lower }, { base: [x, y, `(${z}) - dowelDepth`], axis: "Z", r: "dowelSocket / 2", h: "dowelDepth + 1 mm" });
-  b.cylinder(`${name} socket, upper`, { cut: upper }, { base: [x, y, `(${z}) - 1 mm`], axis: "Z", r: "dowelSocket / 2", h: "dowelDepth + 1 mm" });
-  b.cylinder(`${name} dowel`, { body }, { base: [x, y, `(${z}) - dowelLength / 2`], axis: "Z", r: "dowelDiameter / 2", h: "dowelLength" });
-  b.zone(lower, "dowel-socket", [x, y, `(${z}) - dowelDepth / 2`], "-Z", "dowelSocket", "dowelDepth");
-  b.zone(upper, "dowel-socket", [x, y, `(${z}) + dowelDepth / 2`], "Z", "dowelSocket", "dowelDepth");
+  const below = above === "dowelDepth" ? above : `2 * dowelDepth - (${above})`;
+  const foot = above === "dowelDepth" ? `(${z}) - dowelLength / 2` : `(${z}) - (${below}) + (2 * dowelDepth - dowelLength) / 2`;
+  b.cylinder(`${name} socket, lower`, { cut: lower }, { base: [x, y, `(${z}) - (${below})`], axis: "Z", r: "dowelSocket / 2", h: `${below} + 1 mm` });
+  b.cylinder(`${name} socket, upper`, { cut: upper }, { base: [x, y, `(${z}) - 1 mm`], axis: "Z", r: "dowelSocket / 2", h: `${above} + 1 mm` });
+  b.cylinder(`${name} dowel`, { body }, { base: [x, y, foot], axis: "Z", r: "dowelDiameter / 2", h: "dowelLength" });
+  b.zone(lower, "dowel-socket", [x, y, `(${z}) - (${below}) / 2`], "-Z", "dowelSocket", below);
+  b.zone(upper, "dowel-socket", [x, y, `(${z}) + (${above}) / 2`], "Z", "dowelSocket", above);
   b.dowels.push(body);
-  b.dowelFoot ??= [x, y, `(${z}) - dowelLength / 2`];
+  b.dowelFoot ??= [x, y, foot];
 }
 
 /** Declares all dowels as one part. Call after the last joint. */

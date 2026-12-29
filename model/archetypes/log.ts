@@ -22,9 +22,9 @@ export function log(b: Builder, spec: TrainSpec): void {
   b.prism(FRONT, { body: FRONT }, { plane: "YZ", span: x, points: [...right, ...right.map(([y, z]): [Expr, Expr] => [`-(${y})`, z]).reverse()] });
   b.round("Stake tops", FRONT, "min(1.4 mm, 0.4 * stakeThickness)", ["", "-1 * "].flatMap((sign) => [outer("height"), inner("height")].map((y): [Expr, Expr, Expr] => ["bolsterPlace", `${sign}(${y})`, "height"])));
   b.mirror("Rear bolster", [FRONT], "YZ", [REAR]);
-  // The logs rest on the bolsters, so a dowel must end inside them.
-  if (b.v("bolsterHeight") >= 3.5 && b.v("bolsterWidth - dowelSocket") >= 1.6)
-    for (const [name, sign] of [[FRONT, ""], [REAR, "-"]] as const) dowelJoint(b, name, CHASSIS, name, [`${sign}bolsterPlace`, 0, "deckHeight"]);
+  // A dowel ends inside the bolster, under the logs.
+  if (b.v("bolsterHeight") >= 2.4 && b.v("bolsterWidth - dowelSocket") >= 1.6)
+    for (const [name, sign] of [[FRONT, ""], [REAR, "-"]] as const) dowelJoint(b, name, CHASSIS, name, [`${sign}bolsterPlace`, 0, "deckHeight"], "1.4 mm");
 
   const names = stack(b, "Log", {
     bottom, rows, diameter: "logDiameter", length: "logLength", z: "bolsterTop",

@@ -8,15 +8,16 @@ const LIP = "1 mm";
 
 /**
  * A frame that lies on the walls and lines itself up with a lip inside them. `opening` is the space between the walls;
- * the hole in the rim is smaller by the lip. Returns the half sizes of that hole.
+ * the hole in the rim is smaller by the lip. `trimLip` can shape the lip to walls that are not upright. Returns the half sizes of that hole.
  */
-export function rim(b: Builder, body: string, o: { opening: Span; side: string; top: Expr; corner: string }): { x: Span; side: string } {
-  const gap = `${LIP} + printClearance`;
+export function rim(b: Builder, body: string, o: { opening: Span; side: string; top: Expr; corner: string; trimLip?: (lip: string) => void }): { x: Span; side: string } {
+  const gap = `(${LIP} + printClearance)`;
   const hole = { x: [`(${o.opening[0]}) + ${gap}`, `(${o.opening[1]}) - ${gap}`] as Span, side: `(${o.side}) - ${gap}` };
   const low = `(${o.top}) - ${RIM}`;
   roundedBox(b, body, ["-bodyLength / 2", "bodyLength / 2"], ["-bodyWidth / 2", "bodyWidth / 2"], [low, o.top], "Z", "cornerRadius");
   const lip = `${body} lip`;
   roundedBox(b, lip, [`(${o.opening[0]}) + printClearance`, `(${o.opening[1]}) - printClearance`], [`-(${o.side}) + printClearance`, `(${o.side}) - printClearance`], [`${low} - 1 mm`, `${low} + 0.5 mm`], "Z", `max(0.6 mm, (${o.corner}) - printClearance)`);
+  o.trimLip?.(lip);
   b.combine(`${lip} joined`, "join", body, [lip]);
   const tool = `${body} hole`;
   roundedBox(b, tool, hole.x, [`-(${hole.side})`, hole.side], [`${low} - 2 mm`, `(${o.top}) + 1 mm`], "Z", `max(0.6 mm, (${o.corner}) - ${gap})`);

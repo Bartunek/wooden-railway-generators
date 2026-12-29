@@ -5,6 +5,8 @@ import type { Builder, Expr3, Span } from "../builder.ts";
 import { roundedBox } from "../kit/bodywork.ts";
 import { stack } from "../kit/cargo.ts";
 import { declareChassis } from "../kit/chassis.ts";
+import { dowelJoint } from "../kit/hardware.ts";
+import { CHASSIS } from "../kit/names.ts";
 
 const [DECK, PLANKS] = ["Deck", "Planks"];
 
@@ -23,6 +25,8 @@ export function flat(b: Builder, spec: TrainSpec): void {
     b.box("Deck groove", { cut: DECK }, [`${x} - 0.35 mm`, `${x} + 0.35 mm`], ["-bodyWidth", "bodyWidth"], ["boardsTop - 0.5 mm", "boardsTop + 1 mm"]);
     b.repeat("Deck grooves", ["Deck groove"], [1, 0, 0], "deckGrooves", "deckGroovePitch");
   }
+
+  for (const [end, sign] of [["front", ""], ["rear", "-"]] as const) dowelJoint(b, `Deck ${end}`, CHASSIS, DECK, [`${sign}bodyLength / 4`, 0, "deckHeight"], "1.4 mm");
 
   if (stakes > 0) {
     b.derive("stakeSide", "bodyWidth / 2 - stakeDiameter / 2 - 1.2 mm - printClearance", "Distance of the stakes from the middle");

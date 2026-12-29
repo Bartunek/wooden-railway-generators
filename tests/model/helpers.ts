@@ -146,6 +146,17 @@ export interface Checked {
   ms: number;
 }
 
+/** SolidCraft refuses to work while memory is short. That says nothing about the model, so it is tried again a little later. */
+async function patiently<T>(work: () => Promise<T>): Promise<T> {
+  for (let left = 3; ; left--)
+    try {
+      return await work();
+    } catch (error) {
+      if (left === 0 || !(error as Error).message.includes("not enough available memory")) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+}
+
 /** Builds a spec and returns everything that is wrong with the result. */
 export async function check(spec: TrainSpec, save?: string): Promise<Checked> {
   const plan = buildCommands(spec);
@@ -155,7 +166,7 @@ export async function check(spec: TrainSpec, save?: string): Promise<Checked> {
     const stl = (i: number) => join(folder, `${i}.stl`);
     const exclude = plan.intendedOverlaps.map((o) => [o.a, o.b, o.reason]);
     const moving = [...WHEELS, ...AXLES].map((body) => [CHASSIS, body]);
-    const { results, ms } = await build(plan, {
+    const { results, ms } = await patiently(() => build(plan, {
       ...(save ? { save } : {}),
       after: [
         MEASURE,
@@ -164,7 +175,7 @@ export async function check(spec: TrainSpec, save?: string): Promise<Checked> {
         { command: "body.print_faces", params: { bodies: printed.map((p) => p.body) } },
         ...printed.map((p, i): Command => ({ command: "file.export", params: { path: stl(i), bodies: [p.body], lay_on_print_faces: true, flat_faces: "compact", curved_faces: "chord" } })),
       ],
-    });
+    }));
     const problems: string[] = [];
     const expect = (ok: boolean, text: string) => {
       if (!ok) problems.push(text);

@@ -18,7 +18,7 @@ export interface Heap {
 
 /**
  * Shapes the top of a load. `body` must be a block that fills the opening and reaches 2 mm above `top`.
- * Coal is a hipped heap of angular lumps, gravel a rounded heap of pebbles, grain a smooth mound, wood a row of split logs.
+ * Coal is a hipped heap of angular lumps, gravel one of pebbles, grain a smooth mound, wood a row of split logs.
  */
 export function heap(b: Builder, body: string, h: Heap): void {
   const [x0, x1] = [`(${h.x[0]})`, `(${h.x[1]})`];
@@ -33,7 +33,7 @@ export function heap(b: Builder, body: string, h: Heap): void {
     const span: Span = plane === "XZ" ? ["-bodyWidth", "bodyWidth"] : ["-bodyLength", "bodyLength"];
     let points: [Expr, Expr][];
     let arcs: Arc[] = [];
-    if (h.kind === "coal") {
+    if (h.kind !== "grain") {
       // Sloping sides carried on a little outside the block, so that no cut ends on its faces
       const out = `heapRise / (${h.run})`;
       points = [[at(`-(${half}) - 1 mm`), low], [at(`${half} + 1 mm`), low], [at(`${half} + 1 mm`), `${h.edge} - ${out} * 1 mm`], [at(`${half} - (${h.run})`), h.top], [at(`${h.run} - (${half})`), h.top], [at(`-(${half}) - 1 mm`), `${h.edge} - ${out} * 1 mm`]];
@@ -51,12 +51,13 @@ export function heap(b: Builder, body: string, h: Heap): void {
 /** Lumps scattered over the heap at fixed shares of its size, always in the same places. */
 function lumps(b: Builder, body: string, h: Heap): void {
   const coal = h.kind === "coal";
-  b.derive("lumpSize", `min(${coal ? "2.8 mm, 0.19" : "2.4 mm, 0.17"} * min(heapLong, heapWide))`, "Size of a lump");
+  b.derive("lumpSize", `min(${coal ? "2.8 mm, 0.19" : "2.7 mm, 0.19"} * min(heapLong, heapWide))`, "Size of a lump");
   if (b.v("lumpSize") < 0.8) return;
   const across = (half: string, spacing: number, most: number) => Math.max(2, Math.min(most, Math.round((2 * 0.8 * b.v(half)) / (spacing * b.v("lumpSize")))));
-  const spacing = coal ? 2.2 : 2;
-  const [nx, ny] = [across("heapLong", spacing, 9), across("heapWide", spacing, 6)];
+  const spacing = coal ? 2.3 : 2.2;
+  const [nx, ny] = [across("heapLong", spacing, 8), across("heapWide", spacing, 5)];
   const random = scatter(17);
+  const names: string[] = [];
   let n = 0;
   for (let i = 0; i < nx; i++)
     for (let j = 0; j < ny; j++) {
@@ -65,12 +66,13 @@ function lumps(b: Builder, body: string, h: Heap): void {
       const size = (coal ? 0.85 : 0.9) + 0.4 * random();
       const [us, vs, ss] = [u, v, size].map((s) => s.toFixed(3)) as [string, string, string];
       // Height of the heap here
-      const share = (s: string, half: string) => (coal ? `(1 - abs(${s})) * ${half} / (${h.run})` : `(1 - (${s})^2)`);
+      const share = (s: string, half: string) => `(1 - abs(${s})) * ${half} / (${h.run})`;
       const surface = `${h.edge} + heapRise * min(1, ${share(us, "heapLong")}, ${share(vs, "heapWide")})`;
       const name = `Lump ${++n}`;
       const [x, y] = [`heapMiddle + (${us}) * heapLong`, `(${vs}) * heapWide`];
       if (!coal) {
-        b.sphere(name, { join: body }, [x, y, `min(${surface} - 0.35 * lumpSize, ${h.top} - ${ss} * lumpSize)`], `${ss} * lumpSize`);
+        b.sphere(name, { body: name }, [x, y, `min(${surface} - 0.35 * lumpSize, ${h.top} - ${ss} * lumpSize)`], `${ss} * lumpSize`);
+        names.push(name);
         continue;
       }
       // An angular lump: a turned box. `reach` is how far its highest corner lies above its middle.
@@ -82,8 +84,10 @@ function lumps(b: Builder, body: string, h: Heap): void {
       const [a, c, d] = half.map((e) => `${e.toFixed(3)} * lumpSize`) as [string, string, string];
       b.box(name, { body: name }, [`${x} - ${a}`, `${x} + ${a}`], [`${y} - ${c}`, `${y} + ${c}`], [`${z} - ${d}`, `${z} + ${d}`]);
       b.turn(`${name} turned`, name, [x, y, z], axis, angle);
-      b.combine(`${name} joined`, "join", body, [name]);
+      names.push(name);
     }
+  // All at once: joining one by one takes many times longer.
+  b.combine("Lumps joined", "join", body, names);
 }
 
 /** How far a box with these half sizes reaches up after a turn (Rodrigues' formula, third row of the matrix). */

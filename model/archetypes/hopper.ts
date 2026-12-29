@@ -45,7 +45,10 @@ export function hopper(b: Builder, spec: TrainSpec): void {
     b.part(names[0], { label: "Ribs", slot: "ribs", role: "detail", copies: [names[1]], print: { at: ["-ribEnd + ribPitch / 2", "bodyWidth / 2", "wallTop - 0.5 mm"], down: "Y", note: "Lies on its outer face, no supports." } });
   }
   const opening: Span = ["wallThickness - wallEnd", "wallEnd - wallThickness"];
-  const hole = rim(b, RIM_PART, { opening, side: "wallSide - wallThickness", top: "height", corner: "insideCorner" });
+  const hole = rim(b, RIM_PART, {
+    opening, side: "wallSide - wallThickness", top: "height", corner: "insideCorner",
+    trimLip: (lip) => b.prism(`${lip} slopes`, { intersect: lip }, { plane: "XZ", span: ["-bodyWidth", "bodyWidth"], points: outline("wallThickness + printClearance", ["deckHeight", "height + 1 mm"]) }),
+  });
   const kind = spec.options["load"];
   if (kind !== "none") {
     b.derive("loadTop", "height + loadHeight", "Top of the load");
