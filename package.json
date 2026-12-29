@@ -11,11 +11,13 @@
     "test": "vitest run",
     "test:model": "vitest run --mode model",
     "typecheck": "tsc --noEmit",
+    "library": "node model/build-library.ts",
     "dev": "node web/dev.ts",
     "build": "vite build --config web/vite.config.ts",
     "start": "npm run build && node server/index.ts",
     "test:web": "vitest run --config web/vitest.config.ts",
     "test:e2e": "playwright test --config tests/e2e/playwright.config.ts",
+    "thumbs": "node web/make-thumbs.ts",
     "typecheck:web": "tsc --noEmit -p web/tsconfig.json",
     "server": "node server/index.ts",
     "test:server": "vitest run --config tests/server/vitest.config.ts"

@@ -32,7 +32,7 @@ export function Strip({ thumbs }: { thumbs: Record<string, string> }) {
                   {joint.verdict === "fits" ? <span className="link-line" /> : <Icon name={SEVERITY[joint.verdict === "bad" ? "bad" : "warn"].icon} size={16} />}
                 </button>
               )}
-              <button type="button" className="wagon-button" draggable aria-pressed={i === selected} aria-label={`Vehicle ${i + 1}, ${v.name}, ${verdict.word}`} data-vehicle={i} onClick={() => app.selectVehicle(i)}
+              <button type="button" className="wagon-button" draggable aria-pressed={i === selected} aria-label={`${i + 1} ${v.name || "No name"}: ${verdict.word}`} data-vehicle={i} onClick={() => app.selectVehicle(i)}
                 onDragStart={(e) => { from.current = i; e.dataTransfer.setData("text/x-vehicle", String(i)); e.dataTransfer.effectAllowed = "move"; }}
                 onDragOver={(e) => { if (from.current !== null) e.preventDefault(); }}
                 onDrop={(e) => { if (from.current === null) return; e.preventDefault(); e.stopPropagation(); const start = from.current; from.current = null; app.change((d) => doc.moveVehicle(d, start, i)); }}

@@ -1,22 +1,14 @@
 import { useState } from "react";
-import { CATALOG, type Archetype, type OptionDef, type ParamDef } from "../../../shared/catalog.ts";
+import { CATALOG } from "../../../shared/catalog.ts";
 import type { TrainSpec } from "../../../shared/spec.ts";
 import * as app from "../state/app.ts";
 import * as doc from "../state/doc.ts";
 import { severityOf, type Check } from "../state/fit.ts";
 import { applyPalette, BARE_WOODS, looksLike, PAINTS, PALETTES } from "../state/palettes.ts";
+import { groupsOf } from "./groups.ts";
 import { Icon } from "./icons.tsx";
 import { OptionRow, ParamRow } from "./Param.tsx";
 import { cx } from "./words.ts";
-
-const LAST = ["Running gear", "Coupler", "Making"];
-
-/** Groups in catalog order, with the parts all vehicles share at the end. */
-export function groupsOf(type: Archetype): { name: string; params: ParamDef[]; options: OptionDef[] }[] {
-  const names = [...new Set([...type.params, ...type.options].map((d) => d.group))];
-  const order = [...names.filter((n) => !LAST.includes(n)), ...LAST.filter((n) => names.includes(n))];
-  return order.map((name) => ({ name, params: type.params.filter((p) => p.group === name), options: type.options.filter((o) => o.group === name) }));
-}
 
 function Paint({ spec }: { spec: TrainSpec }) {
   const [open, setOpen] = useState<string | null>(null);

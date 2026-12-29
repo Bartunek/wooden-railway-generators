@@ -106,10 +106,10 @@ export function App() {
           <button type="button" className="icon-button" title="Redo (Ctrl+Y)" aria-label="Redo" disabled={s.history.future.length === 0} onClick={app.redo}><Icon name="redo" /></button>
         </div>
         <span className="grow" />
-        <button type="button" className="button plain" onClick={() => app.set({ dialog: "new" })}><Icon name="file" /><span>New</span></button>
-        <button type="button" className="button plain" title="Open a train file (Ctrl+O)" onClick={() => picker.current?.click()}><Icon name="open" /><span>Open</span></button>
-        <button type="button" className="button plain" title="Save a train file (Ctrl+S)" onClick={app.saveFile}><Icon name="save" /><span>Save</span></button>
-        <button type="button" className="button plain" onClick={() => app.set({ dialog: "picture" })}><Icon name="picture" /><span>Picture</span></button>
+        <button type="button" className="button plain" aria-label="New" title="Start a new train" onClick={() => app.set({ dialog: "new" })}><Icon name="file" /><span>New</span></button>
+        <button type="button" className="button plain" aria-label="Open" title="Open a train file (Ctrl+O)" onClick={() => picker.current?.click()}><Icon name="open" /><span>Open</span></button>
+        <button type="button" className="button plain" aria-label="Save" title="Save a train file (Ctrl+S)" onClick={app.saveFile}><Icon name="save" /><span>Save</span></button>
+        <button type="button" className="button plain" aria-label="Picture" title="Save a picture" onClick={() => app.set({ dialog: "picture" })}><Icon name="picture" /><span>Picture</span></button>
         <button type="button" className="button primary" onClick={() => app.set({ dialog: "export" })}><Icon name="export" /><span>Export</span></button>
         <input ref={picker} type="file" accept=".json,application/json" hidden data-testid="file" onChange={(e) => { const f = e.target.files?.[0]; if (f) void app.openFile(f); e.target.value = ""; }} />
       </header>
