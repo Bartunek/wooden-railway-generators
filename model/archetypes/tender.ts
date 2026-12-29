@@ -45,11 +45,12 @@ export function tender(b: Builder, spec: TrainSpec): void {
     b.derive("loadSide", `${hole.side} - printClearance`, "Half the width of the load");
     b.derive("loadRear", `${hole.x[0]} + printClearance`, "Rear end of the load");
     b.derive("loadFront", `${hole.x[1]} - printClearance`, "Front end of the load");
+    b.derive("loadCorner", "max(0.6 mm, bunkerCorner - 1 mm - 2 * printClearance)", "Rounding of the load's upright corners");
     b.derive("loadEdge", "rimTop - 0.6 mm", "Where the load meets the rim");
     const run = "(loadTop - loadEdge) * cos(loadAngle) / sin(loadAngle)";
-    roundedBox(b, LOAD, ["loadRear", "loadFront"], ["-loadSide", "loadSide"], ["floorTop", "loadTop + 2 mm"], "Z", "max(0.6 mm, bunkerCorner - 1 mm - 2 * printClearance)");
+    roundedBox(b, LOAD, ["loadRear", "loadFront"], ["-loadSide", "loadSide"], ["floorTop", "loadTop + 2 mm"], "Z", "loadCorner");
     b.derive("loadRun", load === "coal" ? `min(${run}, 0.92 * min(loadSide, (loadFront - loadRear) / 2))` : run, "Length of the heap's slopes");
-    heap(b, LOAD, { x: ["loadRear", "loadFront"], side: "loadSide", edge: "loadEdge", top: "loadTop", run: "loadRun", kind: load as HeapKind });
+    heap(b, LOAD, { x: ["loadRear", "loadFront"], side: "loadSide", edge: "loadEdge", top: "loadTop", floor: "floorTop", corner: "loadCorner", run: "loadRun", kind: load as HeapKind });
     b.part(LOAD, { slot: "load", role: "cargo", print: { at: ["(loadRear + loadFront) / 2", 0, "floorTop"], down: "-Z", note: "Stands on its flat underside, no supports." } });
   }
   b.part(BODY, { slot: "body", role: "body", print: { at: [0, "chassisWidth / 4 + 1 mm", "deckHeight"], down: "-Z", note: "Stands on its floor, no supports." } });

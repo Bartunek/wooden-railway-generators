@@ -61,9 +61,9 @@ function load(b: Builder, spec: TrainSpec): void {
   if (kind !== "barrels") {
     b.derive("loadEdge", "height - 0.2 * (height - floorTop) - 0.4 mm", "Where the load meets the walls");
     block(b, LOAD, "loadGap", "loadTop + 2 mm");
-    b.derive("loadSide", "insideSide - loadGap", "Half the width of the load");
+    b.derive("loadSide", "insideSide - loadGap * sqrt(1 + wallLean^2) - (height - loadEdge + 3 mm) * wallLean", "Half the width of the load a little below its edge, clear of leaning walls");
     b.derive("loadRun", "0.62 * loadSide", "Length of the heap's slopes");
-    heap(b, LOAD, { x: ["loadGap - insideEnd", "insideEnd - loadGap"], side: "loadSide", edge: "loadEdge", top: "loadTop", run: "loadRun", kind: kind as HeapKind });
+    heap(b, LOAD, { x: ["loadGap - insideEnd", "insideEnd - loadGap"], side: "loadSide", edge: "loadEdge", top: "loadTop", floor: "floorTop", corner: "insideCorner", run: "loadRun", kind: kind as HeapKind });
     b.part(LOAD, { slot: "load", role: "cargo", print: { at: [0, 0, "floorTop"], down: "-Z", note } });
     return;
   }
@@ -72,7 +72,7 @@ function load(b: Builder, spec: TrainSpec): void {
   b.derive("trayTop", "floorTop + 1 mm", "Top of the tray under the barrels");
   b.derive("barrelHeight", "loadTop - trayTop", "Height of a barrel");
   b.derive("barrelRoom", "2 * (insideSide - loadGap * sqrt(1 + wallLean^2) - (height - floorTop) * wallLean) - 0.4 mm", "Width for the barrels");
-  b.derive("barrelRow", "2 * (insideEnd - loadGap) - 0.4 mm", "Length for the barrels");
+  b.derive("barrelRow", "2 * (insideEnd - loadGap - max(0 mm, insideCorner - 3 mm)) - 0.4 mm", "Length for the barrels, clear of the rounded corners");
   b.derive("barrelWanted", "max(6 mm, min(13 mm, 0.72 * barrelHeight))", "Diameter that would look best");
   b.count("barrelsAcross", "max(1, floor(barrelRoom / barrelWanted))", "Barrels side by side, a whole number");
   b.derive("barrelPitch", "barrelRoom / barrelsAcross", "Distance between barrels across the wagon");

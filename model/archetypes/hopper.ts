@@ -54,11 +54,12 @@ export function hopper(b: Builder, spec: TrainSpec): void {
     b.derive("loadTop", "height + loadHeight", "Top of the load");
     b.derive("loadEnd", `${hole.x[1]} - printClearance`, "Half the length of the load");
     b.derive("loadSide", `${hole.side} - printClearance`, "Half the width of the load");
+    b.derive("loadCorner", "max(0.6 mm, insideCorner - 1 mm - 2 * printClearance)", "Rounding of the load's upright corners");
     b.derive("loadEdge", "height - 0.8 mm", "Where the load meets the rim");
     b.derive("loadRun", "0.62 * loadSide", "Length of the heap's slopes");
-    roundedBox(b, LOAD, ["-loadEnd", "loadEnd"], ["-loadSide", "loadSide"], ["floorTop", "loadTop + 2 mm"], "Z", "max(0.6 mm, insideCorner - 1 mm - 2 * printClearance)");
+    roundedBox(b, LOAD, ["-loadEnd", "loadEnd"], ["-loadSide", "loadSide"], ["floorTop", "loadTop + 2 mm"], "Z", "loadCorner");
     b.prism("Load slopes", { intersect: LOAD }, { plane: "XZ", span: ["-bodyWidth", "bodyWidth"], points: outline("wallThickness + printClearance", ["floorTop - 1 mm", "height + 40 mm"]) });
-    heap(b, LOAD, { x: ["-loadEnd", "loadEnd"], side: "loadSide", edge: "loadEdge", top: "loadTop", run: "loadRun", kind: kind as HeapKind });
+    heap(b, LOAD, { x: ["-loadEnd", "loadEnd"], side: "loadSide", edge: "loadEdge", top: "loadTop", floor: "floorTop", corner: "loadCorner", run: "loadRun", kind: kind as HeapKind });
     b.part(LOAD, { slot: "load", role: "cargo", print: { at: [0, 0, "floorTop"], down: "-Z", supports: b.v("slopeRun") > 1.01 ? "needed" : "none", note: b.v("slopeRun") > 1.01 ? "Stands on its flat underside. Its flat ends need supports." : "Stands on its flat underside, no supports." } });
   }
   const steep = b.v("slopeRun") <= 1.01;

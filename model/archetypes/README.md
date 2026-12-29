@@ -11,6 +11,9 @@ the chassis with couplers, the wheels and the axles. The archetype makes everyth
    deciding whether a feature exists at all. Such a decision changes `structureKey`, which is what it is for.
 2. Make bodies with `box`, `cylinder`, `cone`, `revolve`. A `Target` is `{ body }` for a new body, or `{ join }`, `{ cut }`,
    `{ intersect }` with body names. Use `roof`, `roofRibs`, `roundedBox`, `seat`, `dome` from `../kit/bodywork.ts`.
+   Outlines: `prism` (any outline, pushed along an axis), `loft` (a smooth skin over cross-sections), `roundRect` from bodywork.
+   Shared assemblies: `../kit/cabin.ts` (closed cabs: walls around a dark block that shows as windows, raked windscreens,
+   lamps, stripes), `../kit/walls.ts` (rims, rib frames), `../kit/cargo.ts` (heaps, stacks).
 3. Round with `b.round(name, body, radius, points)`. One point per smooth chain of edges, on the edge, not at a corner.
 4. `dowelJoint(b, name, CHASSIS, body, [x, y, "deckHeight"])` for each part that stands on the deck. Keep dowels at
    |y| <= chassisWidth / 2 - 3.2, over the solid undercarriage. Floors above a dowel need 3.6 mm.
@@ -23,6 +26,7 @@ per side where one part goes into another. Stay within `bodyLength` and `bodyWid
 Avoid:
 - a cylinder that only touches a flat face, or a cut that ends exactly on one: meshes come out with open edges. Overshoot by 1 mm.
 - fillets that use up a whole face. Cap radii with `min(...)`.
+- joining many pieces one by one: make them as bodies and join them in one `combine`, which is many times faster.
 - `max(0 mm, area)`: units are checked. Write `0 mm * 1 mm` for an area.
 
 If a spec passes validation but cannot be built, fix the model or add a readable rule to the archetype's `problems` in
