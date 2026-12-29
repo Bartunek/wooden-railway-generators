@@ -7,9 +7,10 @@ import type { BuildService } from "../builds.ts";
 import { ApiError } from "../errors.ts";
 import { zip } from "../zip.ts";
 import { glb, solidcraft, step } from "./cad.ts";
+import { print3mf, printStl } from "./print.ts";
 import type { Exporter, ExportInfo } from "./types.ts";
 
-const EXPORTERS: Exporter[] = [step, solidcraft, glb];
+const EXPORTERS: Exporter[] = [print3mf, printStl, step, solidcraft, glb];
 
 export interface ExportFile {
   name: string;
