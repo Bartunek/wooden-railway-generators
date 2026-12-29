@@ -157,6 +157,8 @@ const KIT_COLORS = {
 export const FOLDED_PANTOGRAPH_HEIGHT = 2.5;
 /** Room kept between the wheels and the body around them. */
 export const WHEEL_ROOM = 1;
+/** Boards on top of the chassis of a flat wagon. */
+export const DECK_BOARDS = 2.4;
 /** Thinnest wall this app allows anywhere: a manufacturing choice, not a BRIO figure. */
 export const MIN_WALL = 1.2;
 
@@ -236,6 +238,9 @@ const wallsFit = (p: Num<"wallThickness">) =>
   problem(p.wallThickness * 2 > Math.min(p.bodyWidth, p.bodyLength) - 12, "wallThickness", "The walls leave less than 12 mm of space inside.");
 const slopeFits = (p: Num<"windscreenAngle">, rise: number, room: number) =>
   problem(rise / Math.tan(rad(p.windscreenAngle)) > room, "windscreenAngle", "The windscreen slopes back further than the cab is long. Use a steeper angle.");
+
+/** Width between the stakes of a flat wagon, or of its deck without stakes. */
+export const flatLoadWidth = (p: Num<"stakeDiameter">, o: Opt<"stakesPerSide">): number => p.bodyWidth - (Number(o.stakesPerSide) > 0 ? 2 * p.stakeDiameter + 3 + 2 * p.printClearance : 5);
 
 /** Width of the raised bands around boilers and tanks. */
 export const BAND_WIDTH = 1.8;
@@ -573,14 +578,15 @@ const list: Archetype[] = [
     },
     colors: { deck: colour("Deck", "wood", "#c9a26b"), stakes: colour("Stakes", "wood", "#8d6238"), load: colour("Load", "wood", "#e0c18c") },
     tops: (p, o) => [
-      { z: p.deckHeight, param: "deckHeight" },
+      { z: p.deckHeight + DECK_BOARDS, param: "deckHeight" },
       ...(Number(o.stakesPerSide) > 0 ? [{ z: p.height, param: "height" }] : []),
-      ...(o.load === "none" ? [] : [{ z: p.deckHeight + p.loadHeight, param: "loadHeight" }]),
+      ...(o.load === "none" ? [] : [{ z: p.deckHeight + DECK_BOARDS + p.loadHeight, param: "loadHeight" }]),
     ],
     problems: (p, o) => [
-      problem(Number(o.stakesPerSide) > 0 && p.height < p.deckHeight + 3, "height", "The stakes must rise at least 3 mm above the deck."),
+      problem(Number(o.stakesPerSide) > 0 && p.height < p.deckHeight + DECK_BOARDS + 3, "height", `The stakes must rise at least 3 mm above the deck boards (${Number((p.deckHeight + DECK_BOARDS).toFixed(1))} mm).`),
       problem(Number(o.stakesPerSide) * (p.stakeDiameter + 2) > p.bodyLength - 4, "stakesPerSide", "The stakes do not fit along the wagon."),
       problem(o.load !== "none" && p.loadLength > p.bodyLength - 2, "loadLength", "The load is longer than the deck."),
+      problem(o.load === "pipes" && p.loadHeight > flatLoadWidth(p, o), "loadHeight", `Pipes this high do not fit on the deck. The load can be at most ${Number(flatLoadWidth(p, o).toFixed(1))} mm high here.`),
     ],
     presets: [
       { id: "flat-timber-yard", name: "Timber Yard", description: "A wooden flat wagon stacked with planks." },
@@ -603,7 +609,7 @@ const list: Archetype[] = [
       ribs: count("Ribs", "Details", [0, 4, 8], "Vertical ribs along each side."),
       load: pick("Load", "Load", "gravel", { none: "Empty", gravel: "Gravel", coal: "Coal", barrels: "Barrels" }, "What the wagon carries."),
     },
-    colors: { body: colour("Body", "painted", "#8a4b33"), ribs: colour("Ribs", "painted", "#6e3a27"), load: colour("Load", "plastic", "#b9b2a3") },
+    colors: { body: colour("Body", "painted", "#8a4b33"), ribs: colour("Ribs", "painted", "#4a2a20"), load: colour("Load", "plastic", "#b9b2a3") },
     tops: (p, o) => [{ z: p.height, param: "height" }, ...(o.load === "none" ? [] : [{ z: p.height + p.loadHeight, param: "loadHeight" }])],
     problems: (p) => [
       bodyAboveDeck(p, 6), wallsFit(p),
@@ -715,7 +721,7 @@ const list: Archetype[] = [
     },
     presets: [
       { id: "hopper-harvest", name: "Harvest", description: "A blue hopper full of golden grain." },
-      { id: "hopper-colliery", name: "Colliery", description: "A dark hopper with 45 degree ends and a heap of coal.", params: { hopperAngle: 45, rimHeight: 10, height: 42 }, options: { load: "coal", ribs: 3 }, colors: { body: "#5d5552", ribs: "#b5653a", load: "#25282b" } },
+      { id: "hopper-colliery", name: "Colliery", description: "A dark hopper with 45 degree ends and a heap of coal.", params: { hopperAngle: 45, rimHeight: 10, height: 42, loadHeight: 5 }, options: { load: "coal", ribs: 3 }, colors: { body: "#5d5552", ribs: "#b5653a", load: "#25282b" } },
     ],
   }),
 

@@ -13,6 +13,11 @@ export type Axis = "X" | "Y" | "Z" | "-X" | "-Y" | "-Z";
 /** With `body` a new body is made; with `join`, `cut` or `intersect` the named bodies are changed. */
 export type Target = { body: string } | { join: string } | { cut: string | string[] } | { intersect: string };
 
+interface Row {
+  dir: Vec3;
+  count: Expr;
+  spacing: Expr;
+}
 export type Plane = "XY" | "XZ" | "YZ";
 /** Replaces the side that starts at point `from` by an arc through `through`. */
 export interface Arc {
@@ -217,6 +222,11 @@ export class Builder {
   /** Repeats cut or join features along an axis. */
   repeat(name: string, features: string[], dir: Vec3, count: Expr, spacing: Expr): void {
     this.do("solid.pattern.rectangular", { ...this.#feature(name), features, dir1: dir, count1: String(count), spacing1: String(spacing) });
+  }
+
+  /** Repeats features in rows and columns. */
+  repeatGrid(name: string, features: string[], ...[one, two]: [Row, Row]): void {
+    this.do("solid.pattern.rectangular", { ...this.#feature(name), features, dir1: one.dir, count1: String(one.count), spacing1: String(one.spacing), dir2: two.dir, count2: String(two.count), spacing2: String(two.spacing) });
   }
 
   repeatRound(name: string, features: string[], axis: { origin: Expr3; dir: Vec3 }, count: Expr): void {
