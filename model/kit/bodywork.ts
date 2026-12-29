@@ -1,5 +1,5 @@
 /** Arched roofs, walled bodies and round seats, shared by several vehicles. */
-import type { Axis, Builder, Expr, Expr3, Span } from "../builder.ts";
+import type { Arc, Axis, Builder, Expr, Expr3, Span } from "../builder.ts";
 
 /** Straight edge of a roof below its arch. */
 export const ROOF_EDGE = 2;
@@ -10,23 +10,50 @@ export function roofParams(b: Builder): void {
   b.derive("eaves", `height - roofRise - ${ROOF_EDGE} mm`, "Underside of the roof, where the walls end");
 }
 
-/** An arched roof with a flat underside. `corners` rounds the vertical corners at the chosen ends. */
-export function roof(b: Builder, body: string, x: Span, o: { corner: Expr; ends: "both" | "rear" }): void {
-  const side = "bodyWidth / 2";
+export interface RoofShape {
+  corner: Expr;
+  /** The ends whose corners are rounded. The other end stays square, against a neighbour. */
+  ends: "both" | "rear" | "front" | "none";
+  /** For a roof narrower than the vehicle: half its width, the drop of its arch and its underside. */
+  narrow?: { side: string; rise: string; underside: string };
+  /** Name of the parameter that holds the rounding of the top edges. */
+  round?: string;
+}
+
+/** An arched roof with a flat underside. */
+export function roof(b: Builder, body: string, x: Span, o: RoofShape): void {
+  const { side, rise, underside } = o.narrow ?? { side: "bodyWidth / 2", rise: "roofRise", underside: "eaves" };
+  const round = o.round ?? "roofRound";
   // A round cannot follow a corner that is tighter than itself.
-  b.derive("roofRound", `min(edgeRadius, 1.4 mm, if(lt(${o.corner}, 0.1 mm), 1.4 mm, 0.8 * (${o.corner})))`, "Rounding of the roof's top edges");
-  b.box(body, { body }, x, [`-${side}`, side], ["eaves", "height + 1 mm"]);
-  const xs = o.ends === "both" ? x : [x[0]];
-  b.round(`${body} corners`, body, o.corner, xs.flatMap((at): Expr3[] => [[at, side, "eaves + 1 mm"], [at, `-${side}`, "eaves + 1 mm"]]));
+  b.derive(round, `min(edgeRadius, 1.4 mm, if(lt(${o.corner}, 0.1 mm), 1.4 mm, 0.8 * (${o.corner})))`, "Rounding of the roof's top edges");
+  b.box(body, { body }, x, [`-${side}`, side], [underside, "height + 1 mm"]);
+  const xs = o.ends === "both" ? x : o.ends === "rear" ? [x[0]] : o.ends === "front" ? [x[1]] : [];
+  if (xs.length) b.round(`${body} corners`, body, o.corner, xs.flatMap((at): Expr3[] => [[at, side, `${underside} + 1 mm`], [at, `-${side}`, `${underside} + 1 mm`]]));
   b.cylinder(`${body} arch`, { intersect: body }, { base: [`(${x[0]}) - 1 mm`, 0, "height - roofRadius"], axis: "X", r: "roofRadius", h: `(${x[1]}) - (${x[0]}) + 2 mm` });
   const middle = `((${x[0]}) + (${x[1]})) / 2`;
-  const sides: Expr3[] = [[middle, side, "height - roofRise"], [middle, `-${side}`, "height - roofRise"]];
+  const sides: Expr3[] = [[middle, side, `height - ${rise}`], [middle, `-${side}`, `height - ${rise}`]];
   // A rounded corner makes the end and side edges one smooth chain.
-  const chained = b.v(o.corner) >= 0.1;
+  const chained = b.v(o.corner) >= 0.1 && o.ends !== "none";
   // Edges that meet at sharp corners are rounded one after the other: together they fail on steep arches.
-  if (!chained) b.round(`${body} side edges`, body, "roofRound", sides);
-  b.round(`${body} rear edge`, body, "roofRound", [[x[0], 0, "height"]]);
-  if (!chained || o.ends === "rear") b.round(`${body} front edge`, body, "roofRound", [[x[1], 0, "height"]]);
+  if (!chained) b.round(`${body} side edges`, body, round, sides);
+  // The first pick takes the side edges with it when the corners are round.
+  const edges = { rear: () => b.round(`${body} rear edge`, body, round, [[x[0], 0, "height"]]), front: () => b.round(`${body} front edge`, body, round, [[x[1], 0, "height"]]) };
+  if (o.ends === "front") {
+    edges.front();
+    edges.rear();
+  } else {
+    edges.rear();
+    if (!chained || o.ends !== "both") edges.front();
+  }
+}
+
+/** A raised middle part along a roof, joined to it. */
+export function raisedRoof(b: Builder, roofBody: string, x: Span, top: Expr, rise: Expr): void {
+  b.derive("raisedSide", "0.25 * bodyWidth", "Half the width of the raised part of the roof");
+  const body = "Raised roof";
+  roundedBox(b, body, x, ["-raisedSide", "raisedSide"], [`height - ${drop("roofRadius", "raisedSide")} - 0.6 mm`, top], "Z", "min(3 mm, 0.4 * raisedSide)");
+  b.round("Raised roof edge", body, `min(edgeRadius, 1.2 mm, 0.45 * (${rise}))`, [[x[1], 0, top]]);
+  b.combine("Raised roof joined", "join", roofBody, [body]);
 }
 
 /** Ribs on top of the side walls that drop into grooves in the roof, so that it sits straight when glued. */
@@ -37,6 +64,20 @@ export function roofRibs(b: Builder, walls: string, roofBody: string, x: Span, o
     b.box(`Roof rib ${side}`, { join: walls }, x, [`${y} - ribWidth / 2`, `${y} + ribWidth / 2`], ["eaves - 0.5 mm", "eaves + 1 mm"]);
     b.box(`Roof groove ${side}`, { cut: roofBody }, [`(${x[0]}) - printClearance - 0.1 mm`, `(${x[1]}) + printClearance + 0.1 mm`], [`${y} - ribWidth / 2 - printClearance`, `${y} + ribWidth / 2 + printClearance`], ["eaves - 1 mm", "eaves + 1.2 mm"]);
   }
+}
+
+/** The outline of a rectangle with round corners, for `Builder.prism`. */
+export function roundRect([u0, u1]: Span, [v0, v1]: Span, radius: Expr): { points: [Expr, Expr][]; arcs: Arc[] } {
+  const r = `(${radius})`;
+  const [lu, hu, lv, hv] = [u0, u1, v0, v1].map((e) => `(${e})`) as [string, string, string, string];
+  const cut = "0.2928932";
+  return {
+    points: [[`${lu} + ${r}`, lv], [`${hu} - ${r}`, lv], [hu, `${lv} + ${r}`], [hu, `${hv} - ${r}`], [`${hu} - ${r}`, hv], [`${lu} + ${r}`, hv], [lu, `${hv} - ${r}`], [lu, `${lv} + ${r}`]],
+    arcs: [
+      { from: 1, through: [`${hu} - ${cut} * ${r}`, `${lv} + ${cut} * ${r}`] }, { from: 3, through: [`${hu} - ${cut} * ${r}`, `${hv} - ${cut} * ${r}`] },
+      { from: 5, through: [`${lu} + ${cut} * ${r}`, `${hv} - ${cut} * ${r}`] }, { from: 7, through: [`${lu} + ${cut} * ${r}`, `${lv} + ${cut} * ${r}`] },
+    ],
+  };
 }
 
 /** A box with rounded edges along one axis, as a new body to combine with others. */

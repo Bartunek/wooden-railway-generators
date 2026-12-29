@@ -228,7 +228,7 @@ const roofFits = (p: Num<"roofRadius">): (ShapeProblem | false)[] => [
   problem(p.roofRadius >= leastRoof(p) && sideWall(p) < 6, "roofRadius", "The roof arch leaves less than 6 mm of side wall. Use a larger roof radius or a taller body."),
 ];
 const windowsTall = (p: Num<"roofRadius" | "windowHeight">) =>
-  problem(p.windowHeight > sideWall(p) - 3, "windowHeight", `The windows are too tall for the side wall (${sideWall(p).toFixed(1)} mm, and 3 mm must remain).`);
+  problem(p.windowHeight > sideWall(p) - 4.5, "windowHeight", `The windows are too tall for the side wall (${sideWall(p).toFixed(1)} mm, and 4.5 mm must remain).`);
 /** Evenly spread windows with 3 mm posts need at least 3 mm of glass each. */
 const windowsSpread = (n: OptionValue, room: number) =>
   problem(Number(n) > 0 && room / Number(n) < 6, "windowCount", `There is only room for ${Math.max(0, Math.floor(room / 6))} windows.`);
@@ -266,6 +266,9 @@ const windowHeight = (def: number) => mm("Window height", "Windows", [4, def, 16
 const wallThickness = mm("Wall thickness", "Shape", [1.6, 2.4, 6], "Thickness of the side and end walls.", 0.1);
 const windscreenAngle = (def: number) => deg("Windscreen angle", "Shape", [30, def, 90], "Slope of the front from the horizontal. 90 is upright.");
 const loadHeight = (def: number, help: string) => mm("Load height", "Load", [0, def, 14], help);
+
+/** The dark block that shows in the windows of closed bodies. */
+const windowsColour = colour("Windows", "plastic", "#27323a");
 
 const LOCO = { bodyLength: 71, bodyWidth: c.bodyWidthLoco.nominal };
 const WAGON = { bodyLength: 70, bodyWidth: c.bodyWidthWagon.nominal };
@@ -348,6 +351,7 @@ const list: Archetype[] = [
     label: "Shunter", kind: "loco",
     description: "Short yard engine with a low bonnet and a roomy cab.",
     defaults: { ...LOCO, height: 47 },
+    least: { height: 31 },
     params: {
       bonnetHeight: mm("Bonnet height", "Bonnet", [5, 13, 30], "Height of the engine bonnet above the deck."),
       bonnetWidth: mm("Bonnet width", "Bonnet", [12, 26, 44], "Width of the engine bonnet."),
@@ -363,7 +367,7 @@ const list: Archetype[] = [
       exhaust: flag("Exhaust", "Details", true, "Exhaust stack on the bonnet."),
       grilleSlots: count("Grille slots", "Details", [0, 4, 8], "Slots in the sides of the bonnet."),
     },
-    colors: { bonnet: colour("Bonnet", "painted", "#e8a72c"), cab: colour("Cab", "painted", "#e8a72c"), roof: colour("Roof", "painted", "#3b4046"), trim: colour("Exhaust and details", "metal", "#8f979e") },
+    colors: { bonnet: colour("Bonnet", "painted", "#e8a72c"), cab: colour("Cab", "painted", "#e8a72c"), roof: colour("Roof", "painted", "#3b4046"), trim: colour("Exhaust and details", "metal", "#8f979e"), windows: windowsColour },
     tops: (p, o) => [{ z: p.height, param: "height" }, ...(o.exhaust ? [{ z: p.deckHeight + p.bonnetHeight + p.exhaustHeight, param: "exhaustHeight" }] : [])],
     problems: (p, o) => {
       const bonnet = (p.bodyLength - p.cabLength) / (o.cabPosition === "centre" ? 2 : 1);
@@ -374,6 +378,8 @@ const list: Archetype[] = [
         problem(bonnet < 10, "cabLength", "The cab leaves less than 10 mm of bonnet."),
         problem(p.bonnetHeight / Math.tan(rad(p.bonnetAngle)) > bonnet - 6, "bonnetAngle", "The bonnet front slopes back too far. Use a steeper angle."),
         problem(Boolean(o.exhaust) && p.exhaustDiameter > p.bonnetWidth - 4, "exhaustDiameter", "The exhaust is too wide for the bonnet."),
+        problem(Boolean(o.exhaust) && p.exhaustDiameter > bonnet - p.bonnetHeight / Math.tan(rad(p.bonnetAngle)) - 4, "exhaustDiameter", "The exhaust is too wide for the top of the bonnet."),
+        problem(Number(o.grilleSlots) * 1.8 > bonnet - p.bonnetHeight / Math.tan(rad(p.bonnetAngle)) - 4, "grilleSlots", "The grille slots do not fit along the bonnet."),
       ];
     },
     presets: [
@@ -386,6 +392,7 @@ const list: Archetype[] = [
     label: "Diesel locomotive", kind: "loco",
     description: "Long engine body with a nose, a raked windscreen and grilles.",
     defaults: { ...LOCO, height: 47 },
+    least: { height: 33 },
     params: {
       noseLength: mm("Nose length", "Shape", [0, 8, 30], "Length of the low nose in front of the cab."),
       noseHeight: mm("Nose height", "Shape", [4, 11, 26], "Height of the nose above the deck."),
@@ -402,20 +409,22 @@ const list: Archetype[] = [
       roofFans: count("Roof fans", "Details", [0, 2, 3], "Round fans on the roof."),
       stripe: flag("Side stripe", "Details", true, "A raised stripe in the trim colour."),
     },
-    colors: { body: colour("Body", "painted", "#c8452f"), cab: colour("Cab", "painted", "#c8452f"), roof: colour("Roof", "painted", "#5a6168"), trim: colour("Stripe and details", "painted", "#f1e6cf") },
+    colors: { body: colour("Body", "painted", "#c8452f"), cab: colour("Cab", "painted", "#c8452f"), roof: colour("Roof", "painted", "#5a6168"), trim: colour("Stripe and details", "painted", "#f1e6cf"), windows: windowsColour },
     tops: (p, o) => [Number(o.roofFans) > 0 ? { z: p.height + p.fanHeight, param: "height" } : { z: p.height, param: "height" }],
     problems: (p, o) => {
       const ends = o.doubleCab ? 2 : 1;
       return [
         bodyAboveDeck(p, 14), ...roofFits(p), windowsTall(p),
-        problem(p.noseHeight > p.height - p.deckHeight - 6, "noseHeight", "The nose leaves less than 6 mm for the windscreen."),
+        problem(p.noseHeight > sideWall(p) - 6.5, "noseHeight", `The nose hides the windscreen. It can be at most ${(sideWall(p) - 6.5).toFixed(1)} mm high here.`),
         slopeFits(p, p.height - p.deckHeight - p.noseHeight, p.cabLength - 5),
         problem(ends * (p.noseLength + p.cabLength) > p.bodyLength - 8, "cabLength", "Noses and cabs leave less than 8 mm of engine body."),
+        problem(Number(o.roofFans) * 6 > p.bodyLength - 1 - ends * (p.noseLength + p.cabLength + 1), "roofFans", "The roof fans do not fit on the engine body."),
+        problem(Number(o.grilles) * 4 > p.bodyLength - 3 - ends * (p.noseLength + p.cabLength + 1), "grilles", "The grilles do not fit along the engine body."),
       ];
     },
     presets: [
       { id: "diesel-poppy", name: "Poppy", description: "A red road engine with a cream stripe." },
-      { id: "diesel-northern", name: "Northern", description: "A double-ended engine in deep green and grey.", params: { noseLength: 3, noseHeight: 12, cabLength: 17, bodyInset: 1, windscreenAngle: 80 }, options: { doubleCab: true, grilles: 3, roofFans: 1 }, colors: { body: "#2c5a4a", cab: "#2c5a4a", roof: "#a9b2b5", trim: "#e2b64b" } },
+      { id: "diesel-northern", name: "Northern", description: "A double-ended engine in deep green and grey.", params: { noseLength: 3, noseHeight: 10, cabLength: 17, bodyInset: 1, windscreenAngle: 80 }, options: { doubleCab: true, grilles: 3, roofFans: 1 }, colors: { body: "#2c5a4a", cab: "#2c5a4a", roof: "#a9b2b5", trim: "#e2b64b" } },
     ],
   }),
 
@@ -423,6 +432,7 @@ const list: Archetype[] = [
     label: "Electric locomotive", kind: "loco",
     description: "Smooth box body with sloping ends and a pantograph.",
     defaults: { ...LOCO, height: 43 },
+    least: { height: 33 },
     params: {
       windscreenAngle: windscreenAngle(75),
       roofRadius: roofRadius(50),
@@ -436,7 +446,7 @@ const list: Archetype[] = [
       windowCount: count("Side windows", "Windows", [0, 3, 6], "Windows between the cabs."),
       stripe: flag("Side stripe", "Details", true, "A raised stripe in the trim colour."),
     },
-    colors: { body: colour("Body", "painted", "#2b6cb0"), roof: colour("Roof", "painted", "#c9d1d6"), trim: colour("Stripe", "painted", "#f4efe2"), pantograph: colour("Pantograph", "metal", "#7d858c") },
+    colors: { body: colour("Body", "painted", "#2b6cb0"), roof: colour("Roof", "painted", "#c9d1d6"), trim: colour("Stripe", "painted", "#f4efe2"), pantograph: colour("Pantograph", "metal", "#7d858c"), windows: windowsColour },
     tops: (p, o) => [
       { z: p.height, param: "height" },
       ...(Number(o.pantographs) > 0
@@ -475,7 +485,7 @@ const list: Archetype[] = [
       tailStyle: pick("Tail", "Shape", "round", { round: "Rounded", flat: "Flat" }, "A flat tail suits a wagon close behind it."),
       stripe: flag("Side stripe", "Details", true, "A raised stripe in the trim colour."),
     },
-    colors: { body: colour("Body", "painted", "#e9edf0"), nose: colour("Nose", "painted", "#d64933"), roof: colour("Roof", "painted", "#aab4bb"), trim: colour("Stripe and fin", "painted", "#1f4e79") },
+    colors: { body: colour("Body", "painted", "#e9edf0"), nose: colour("Nose", "painted", "#d64933"), roof: colour("Roof", "painted", "#aab4bb"), trim: colour("Stripe and fin", "painted", "#1f4e79"), windows: windowsColour },
     tops: (p) => [{ z: p.height + p.finHeight, param: p.finHeight > 0 ? "finHeight" : "height" }],
     problems: (p, o) => [
       bodyAboveDeck(p, 12), ...roofFits(p), windowsTall(p),
@@ -492,14 +502,15 @@ const list: Archetype[] = [
   archetype("tram", {
     label: "Tram", kind: "loco",
     description: "City tram with big windows, doors at both ends and a roof lantern.",
-    defaults: { ...LOCO, height: 43, cornerRadius: 5 },
+    defaults: { ...LOCO, height: 44, cornerRadius: 5 },
+    least: { height: 33 },
     params: {
-      windscreenAngle: windscreenAngle(85),
+      windscreenAngle: { ...windscreenAngle(85), min: 55 },
       roofRadius: roofRadius(50),
-      windowHeight: windowHeight(10),
+      windowHeight: windowHeight(8.5),
       doorWidth: mm("Door width", "Doors", [5, 9, 18], "Width of the doors at both ends."),
-      lanternHeight: mm("Roof lantern height", "Roof", [1, 2.5, 6], "Height of the raised middle part of the roof."),
-      pickupHeight: mm("Current pickup height", "Roof", [1.5, 3.5, 12], "Height of the pole or bow above the roof."),
+      lanternHeight: mm("Roof lantern height", "Roof", [1, 2, 6], "Height of the raised middle part of the roof."),
+      pickupHeight: mm("Current pickup height", "Roof", [1.5, 3, 12], "Height of the pole or bow above the roof."),
     },
     options: {
       windowCount: count("Side windows", "Windows", [1, 4, 7], "Windows between the doors."),
@@ -507,7 +518,7 @@ const list: Archetype[] = [
       lantern: flag("Roof lantern", "Roof", true, "Raised middle part of the roof."),
       pickup: pick("Current pickup", "Roof", "bow", { none: "None", pole: "Pole", bow: "Bow" }, "Reaches up from the roof."),
     },
-    colors: { body: colour("Lower body", "painted", "#b23a34"), upper: colour("Upper body", "painted", "#f3ead3"), roof: colour("Roof", "painted", "#6c757b"), pickup: colour("Current pickup", "metal", "#7d858c") },
+    colors: { body: colour("Lower body", "painted", "#b23a34"), upper: colour("Upper body", "painted", "#f3ead3"), roof: colour("Roof", "painted", "#6c757b"), pickup: colour("Current pickup", "metal", "#7d858c"), windows: windowsColour },
     tops: (p, o) => {
       const roof = p.height + (o.lantern ? p.lanternHeight : 0);
       return [o.pickup === "none" ? { z: roof, param: "height" } : { z: roof + p.pickupHeight, param: "pickupHeight" }];
@@ -515,11 +526,11 @@ const list: Archetype[] = [
     problems: (p, o) => [
       bodyAboveDeck(p, 14), ...roofFits(p), windowsTall(p),
       slopeFits(p, p.height - p.deckHeight, 10),
-      windowsSpread(o.windowCount, p.bodyLength - 12 - (o.doors ? 2 * p.doorWidth : 0)),
+      windowsSpread(o.windowCount, p.bodyLength - 8 - 0.6 * p.cornerRadius - (2 * (p.height - p.deckHeight)) / Math.tan(rad(p.windscreenAngle)) - (o.doors ? 2 * p.doorWidth + 3.2 : 0)),
     ],
     presets: [
       { id: "tram-old-town", name: "Old Town", description: "A red and cream tram with a roof lantern." },
-      { id: "tram-riverside", name: "Riverside", description: "A modern low tram in mint green.", params: { height: 42, windscreenAngle: 70, windowHeight: 11, doorWidth: 11, pickupHeight: 5 }, options: { lantern: false, windowCount: 3, pickup: "pole" }, colors: { body: "#58b09c", upper: "#eef5f1", roof: "#3f5d57" } },
+      { id: "tram-riverside", name: "Riverside", description: "A modern low tram in mint green.", params: { height: 43.5, windscreenAngle: 72, windowHeight: 8.5, doorWidth: 11, pickupHeight: 5.5 }, options: { lantern: false, windowCount: 3, pickup: "pole" }, colors: { body: "#58b09c", upper: "#eef5f1", roof: "#3f5d57" } },
     ],
   }),
 

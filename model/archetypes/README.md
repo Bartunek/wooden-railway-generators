@@ -28,5 +28,5 @@ Avoid:
 If a spec passes validation but cannot be built, fix the model or add a readable rule to the archetype's `problems` in
 `shared/catalog.ts`.
 
-Check with `npm test` (presets), then `ARCHETYPE=boxcar npm run test:model` (all extremes and random vehicles). Then look at it:
+Check with `npm test` (presets), then `npm run test:model -- boxcar` (all extremes and random vehicles). Then look at it:
 `solidcraft-cli snapshot x.sc --out x.png --camera '{"target":[0,0,24],"yaw":3.9,"pitch":0.25,"distance":130}'` shows the front.

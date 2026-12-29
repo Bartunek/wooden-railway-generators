@@ -13,6 +13,19 @@ export type Axis = "X" | "Y" | "Z" | "-X" | "-Y" | "-Z";
 /** With `body` a new body is made; with `join`, `cut` or `intersect` the named bodies are changed. */
 export type Target = { body: string } | { join: string } | { cut: string | string[] } | { intersect: string };
 
+export type Plane = "XY" | "XZ" | "YZ";
+/** Replaces the side that starts at point `from` by an arc through `through`. */
+export interface Arc {
+  from: number;
+  through: [Expr, Expr];
+}
+/** An outline across the X axis, with points [y, z]. */
+export interface Section {
+  x: Expr;
+  points: [Expr, Expr][];
+  arcs?: Arc[];
+}
+
 export interface PartSpec {
   label?: string;
   slot: string;
@@ -109,6 +122,13 @@ export class Builder {
     this.do("solid.box", { ...this.#feature(name, target), corner: [x[0], y[0], z[0]].map(String), length: size(x), width: size(y), height: size(z) });
   }
 
+  /** Cuts a body in two at a height. What is above becomes the new body `upper`. */
+  split(name: string, body: string, upper: string, z: Expr): void {
+    if (this.#bodies.has(upper)) throw new Error(`Two bodies are called "${upper}"`);
+    this.#bodies.add(upper);
+    this.do("solid.box", { ...this.#feature(name, { cut: body }), corner: ["-bodyLength", "-bodyWidth", String(z)], length: "2 * bodyLength", width: "2 * bodyWidth", height: "100 mm", keep_removed: true, body_name: upper });
+  }
+
   cylinder(name: string, target: Target, o: { base: Expr3; axis: Axis; r: Expr; h: Expr }): void {
     this.do("solid.cylinder", { ...this.#feature(name, target), base: o.base.map(String), axis: AXES[o.axis], radius: String(o.r), height: String(o.h) });
   }
@@ -118,29 +138,69 @@ export class Builder {
   }
 
   /** A closed profile turned about an axis of the sketch plane. Points are [along the axis, distance from it]; `bulge` replaces a side by an arc. */
-  revolve(name: string, target: Target, o: { along: "X" | "Z"; at: Expr3; points: [Expr, Expr][]; arcs?: { from: number; through: [Expr, Expr] }[] }): void {
+  revolve(name: string, target: Target, o: { along: "X" | "Z"; at: Expr3; points: [Expr, Expr][]; arcs?: Arc[] }): void {
+    const [ox, oy, oz] = o.at.map((e) => `(${e})`);
+    const sketch = this.#outline(name, "XZ", oy!, o.points, o.arcs, ([a, r]) => (o.along === "X" ? [`${ox} + (${a})`, `${oz} + (${r})`] : [`${ox} + (${r})`, `${oz} + (${a})`]));
+    this.do("solid.revolve", { ...this.#feature(name, target), sketch, axis: { origin: o.at.map(String), dir: AXES[o.along] }, angle: 360 });
+  }
+
+  /**
+   * A closed outline drawn in a main plane and pushed along the third axis, from `span[0]` to `span[1]`.
+   * Points are [x, y], [x, z] or [y, z]. `taper` leans the sides (an angle, negative: narrower at the far end).
+   */
+  prism(name: string, target: Target, o: { plane: Plane; span: Span; points: [Expr, Expr][]; arcs?: Arc[]; taper?: Expr }): void {
+    const sketch = this.#outline(name, o.plane, o.span[0], o.points, o.arcs);
+    this.do("solid.extrude", { ...this.#feature(name, target), sketch, distance: `(${o.span[1]}) - (${o.span[0]})`, ...(o.taper === undefined ? {} : { taper: String(o.taper) }) });
+  }
+
+  /** A smooth skin over two outlines across the X axis, leaving the first one square to it. Both need the same number of points and arcs. */
+  loft(name: string, target: Target, from: Section, to: Section, strength: number): void {
+    const sections = [from, to].map((s, i) => ({ sketch: this.#outline(`${name} ${i === 0 ? "start" : "end"}`, "YZ", s.x, s.points, s.arcs) }));
+    this.do("solid.loft", { ...this.#feature(name, target), sections, leave: [{ angle: 0, strength }, null] });
+  }
+
+  /** Draws a closed outline and returns the name of its sketch. */
+  #outline(name: string, plane: Plane, offset: Expr, points: [Expr, Expr][], bows: Arc[] = [], place: (p: [Expr, Expr]) => [Expr, Expr] = (p) => p): string {
     const sketch = `${name} profile`;
     this.#feature(sketch);
-    const [ox, oy, oz] = o.at.map((e) => `(${e})`);
     // On XZ, sketch y is world -Z.
-    const put = ([a, r]: [Expr, Expr]): string[] => (o.along === "X" ? [`${ox} + (${a})`, `-1*(${oz} + (${r}))`] : [`${ox} + (${r})`, `-1*(${oz} + (${a}))`]);
-    this.do("sketch.create", { plane: "XZ", offset: oy, name: sketch });
-    const n = o.points.length;
-    const arcs = new Map((o.arcs ?? []).map((a) => [a.from, a.through]));
-    let [lines, bows] = [0, 0];
+    const put = (p: [Expr, Expr]): string[] => {
+      const [u, v] = place(p);
+      return [String(u), plane === "XZ" ? `-1*(${v})` : String(v)];
+    };
+    this.do("sketch.create", { plane, offset: String(offset), name: sketch });
+    const n = points.length;
+    const arcs = new Map(bows.map((a) => [a.from, a.through]));
+    let [lines, curves] = [0, 0];
     let [first, last] = ["", ""];
     for (let i = 0; i < n; i++) {
       const through = arcs.get(i);
-      const id = through ? `a${++bows}` : `l${++lines}`;
-      const start = last || put(o.points[i]!);
-      const end = i === n - 1 ? first : put(o.points[i + 1]!);
+      const id = through ? `a${++curves}` : `l${++lines}`;
+      const start = last || put(points[i]!);
+      const end = i === n - 1 ? first : put(points[i + 1]!);
       if (through) this.do("sketch.arc.three_point", { start, through: put(through), end });
       else this.do("sketch.line", { points: [start, end] });
       first ||= `${id}.start`;
       last = `${id}.end`;
     }
     this.do("sketch.finish", {});
-    this.do("solid.revolve", { ...this.#feature(name, target), sketch, axis: { origin: o.at.map(String), dir: AXES[o.along] }, angle: 360 });
+    return sketch;
+  }
+
+  sphere(name: string, target: Target, center: Expr3, r: Expr): void {
+    this.do("solid.sphere", { ...this.#feature(name, target), center: center.map(String), radius: String(r) });
+  }
+
+  /** Turns a body about a line through `origin`. The angle is a plain number of degrees. */
+  turn(name: string, body: string, origin: Expr3, axis: Vec3, angle: number): void {
+    this.do("solid.move", { ...this.#feature(name), bodies: [body], origin: origin.map(String), axis, angle: `${angle} deg` });
+  }
+
+  /** A shifted copy of a finished body. */
+  copy(name: string, body: string, copyName: string, by: Expr3): void {
+    if (this.#bodies.has(copyName)) throw new Error(`Two bodies are called "${copyName}"`);
+    this.#bodies.add(copyName);
+    this.do("solid.move", { ...this.#feature(name), bodies: [body], copy: true, translate: by.map(String), body_names: [copyName] });
   }
 
   /** Rounds the edges through the given points (each picks its whole smooth chain). Left out when the radius is next to nothing. */
@@ -210,8 +270,9 @@ export class Builder {
     for (const body of this.#bodies) if (!declared.has(body)) throw new Error(`The body "${body}" is not declared as a part`);
     for (const { body, zone } of this.#zones) {
       const part = this.#parts.get(body);
-      if (!part) throw new Error(`Zone on the unknown part "${body}"`);
-      part.functionalZones.push(zone);
+      if (part) part.functionalZones.push(zone);
+      // A copy has the same zones as the first one, which speaks for all.
+      else if (!declared.has(body)) throw new Error(`Zone on the unknown part "${body}"`);
     }
     return { commands: this.#commands, params: this.#params, parts, intendedOverlaps: this.#overlaps, structureKey: structureKey(this.#commands, this.#params) };
   }
