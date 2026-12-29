@@ -1,5 +1,5 @@
 /** The chassis with its axle bores and couplers. It is the same for every vehicle, so the fit to bought parts lives here. */
-import { MAGNET_COVER, PLUG_SLOT, WHEEL_ROOM } from "../../shared/catalog.ts";
+import { KEEL_EXTRA, MAGNET_COVER, PLUG_SLOT, WHEEL_ROOM } from "../../shared/catalog.ts";
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Axis, Builder, Expr, Expr3, Span } from "../builder.ts";
 import { countersink, screw, step } from "./hardware.ts";
@@ -19,7 +19,8 @@ export function chassisParams(b: Builder, spec: TrainSpec): void {
   b.derive("magnetPocket", "magnetDiameter + magnetClearance", "Diameter of the magnet pocket");
   b.derive("housing", "magnetPocket / 2 + couplerWall", "Radius of the coupler as asked for");
   // A round housing that just touches a flat face would leave an edge no mesh can close.
-  b.derive("couplerRadius", "housing + if(lt(min(abs(couplerHeight - housing - underbodyHeight), abs(couplerHeight + housing - frameUnderside)), 0.05 mm), 0.1 mm, 0 mm)", "Radius of the coupler, moved off faces it would just touch");
+  b.derive("couplerRadius", "housing + if(lt(min(abs(couplerHeight - housing - underbodyHeight), abs(couplerHeight + housing - frameUnderside)), 0.02 mm), 0.04 mm, 0 mm)", "Radius of the coupler, a hair larger where it would just touch a flat face");
+  b.derive("couplerRound", "min(1 mm, 0.75 * couplerWall)", "Rounding of the coupler's front edge");
   b.derive("couplerFace", "bodyLength / 2 + couplerProtrusion", "Magnet face, from the middle of the vehicle");
   if (spec.options.coupler === "magnet-screw") {
     b.derive("screwReach", "min(12 mm, couplerProtrusion + 5 mm)", "Longest screw that stays clear of the axle");
@@ -27,7 +28,7 @@ export function chassisParams(b: Builder, spec: TrainSpec): void {
   } else {
     b.derive("magnetCover", `${MAGNET_COVER} mm`, "Closed wall in front of the magnet, which cannot leave that way");
     b.derive("plugSlot", `max(magnetThickness + ${PLUG_SLOT.play} mm, ${PLUG_SLOT.least} mm + 2 * printClearance)`, "Length of the slot behind the magnet: the magnet goes in there from below, then the plug");
-    b.derive("keelSide", "couplerRadius + 0.1 mm", "Outside of the coupler's square lower part around the plug");
+    b.derive("keelSide", `couplerRadius + ${KEEL_EXTRA} mm`, "Outside of the coupler's square lower part around the plug");
     b.derive("plugPin", "1.75 mm", "Pin through the plug: a piece of filament");
   }
 }
@@ -99,7 +100,7 @@ function coupler(b: Builder, spec: TrainSpec, { end, sign, out, into }: (typeof 
 
   const housing = `Coupler ${end}`;
   b.cylinder(housing, { body: housing }, { base: face, axis: into, r: "couplerRadius", h: "couplerProtrusion + blockInset + 3 mm" });
-  b.round(`${housing} edge`, housing, "min(0.8 mm, 0.45 * couplerWall)", [[face[0], 0, "couplerHeight + couplerRadius"]]);
+  b.round(`${housing} edge`, housing, "couplerRound", [[face[0], 0, "couplerHeight + couplerRadius"]]);
   b.combine(`${housing} joined`, "join", CHASSIS, [housing]);
 
   const behind: Expr = screwed ? "0 mm" : "magnetCover";

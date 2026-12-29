@@ -2,7 +2,7 @@
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Arc, Builder, Expr, Section, Span } from "../builder.ts";
 import { drop, roofRibs } from "../kit/bodywork.ts";
-import { CABIN_WALL, cabinParams, cabinWalls, coreDowels, hollowCabin, LEAST_STRIPE_HALF, lamps, sideWindows, STRIPE_HALF, STRIPE_Z, stripePrint, stripes, type CabinShape } from "../kit/cabin.ts";
+import { CABIN_WALL, CORE_TOP, cabinParams, cabinWalls, coreDowels, hollowCabin, LEAST_STRIPE_HALF, lamps, sideWindows, STRIPE_HALF, STRIPE_Z, stripePrint, stripes, type CabinShape } from "../kit/cabin.ts";
 import { declareChassis } from "../kit/chassis.ts";
 import { dowelJoint } from "../kit/hardware.ts";
 import { CHASSIS } from "../kit/names.ts";
@@ -41,7 +41,7 @@ export function streamliner(b: Builder, spec: TrainSpec): void {
   const middle = "(tailFront + noseRear) / 2";
   b.prism(ROOF, { body: ROOF }, { plane: "YZ", span: ["tailFront", "noseRear"], ...outline("main", main, "eaves") });
   // The ribs stand on the windows block, further in than the walls, so that the roof keeps thick edges.
-  roofRibs(b, WINDOWS, ROOF, ["tailFront + 3.5 mm", "noseRear - 3.5 mm"], { outside: "bodySide - cabinWall - coreGap", wall: "1.6 mm" });
+  roofRibs(b, WINDOWS, ROOF, ["tailFront + 3.5 mm", "noseRear - 3.5 mm"], { outside: "bodySide - cabinWall - coreGap", wall: "1.6 mm", top: CORE_TOP });
   if (b.v("noseRear - tailFront") >= 19) coreDowels(b, "Body", WINDOWS, middle, "min(0.55 * (noseRear - tailFront), noseRear - tailFront - 10 mm)");
   else dowelJoint(b, "Body", CHASSIS, WINDOWS, [middle, 0, "deckHeight"]);
   b.derive("stripeHalf", STRIPE_HALF, "Half the height of the stripes");

@@ -35,7 +35,7 @@ export function tanker(b: Builder, spec: TrainSpec): void {
   dowelJoint(b, "Tank", CHASSIS, TANK, [0, 0, "deckHeight"]);
 
   const saddles = saddle(b);
-  const ladders = spec.options["ladder"] ? ladder(b) : [];
+  const ladders = spec.options["ladder"] ? ladder(b, bands % 2 === 1) : [];
 
   // Dome and bands. A middle band is interrupted by the dome, so it has two halves.
   b.derive("domeFoot", `tankTop - ${drop(r, "domeDiameter / 2")} - 0.8 mm`, "Underside of the dome, let into the tank");
@@ -43,7 +43,7 @@ export function tanker(b: Builder, spec: TrainSpec): void {
   b.derive("bandWidth", `${BAND_WIDTH} mm`, "Width of a band");
   const middleBand = bands % 2 === 1;
   const names: string[] = [];
-  seat(b, "Dome", [TANK], [0, 0, "domeFoot"], "domeDiameter / 2");
+  seat(b, "Dome", [TANK], [0, 0, "domeFoot"], "domeDiameter / 2", { axis: "tankAxis", radius: "tankRadius" });
   b.cylinder("Dome", { body: DOME }, { base: [0, 0, "domeFoot"], axis: "Z", r: "domeDiameter / 2", h: "height - domeFoot" });
   b.round("Dome crown", DOME, "min(0.3 * domeDiameter, 0.7 * (height - tankTop))", [["domeDiameter / 2", 0, "height"]]);
   if (middleBand) {
@@ -78,7 +78,7 @@ export function tanker(b: Builder, spec: TrainSpec): void {
       print: { at: ["bandFrom + bandGap", 0, "tankTop + printClearance + bandThickness / 2"], down: "-X", note: "Lies flat. Slide the bands onto the tank before gluing it down." },
     });
   if (ladders[0] && ladders[1])
-    b.part(ladders[0], { label: "Ladder", slot: "ladder", role: "detail", copies: [ladders[1]], print: { at: ["ladderWidth / 2 - 0.7 mm", "ladderOut", "(deckHeight + ladderTop) / 2"], down: "Y", note: "Lies on its outer face, no supports." } });
+    b.part(ladders[0], { label: "Ladder", slot: "ladder", role: "detail", copies: [ladders[1]], print: { at: ["ladderWidth / 2 - 0.7 mm", "ladderOut", "(deckHeight + ladderTop) / 2"], down: "Y", note: "Lies on its outer face, no supports. Glue the ladders on last, when the tank with its bands is on the deck." } });
   declareChassis(b, spec);
 }
 
@@ -114,15 +114,17 @@ function saddle(b: Builder): [string, string] {
 }
 
 /** A ladder on each side, shaped to the tank behind it. */
-function ladder(b: Builder): string[] {
+function ladder(b: Builder, overBand: boolean): string[] {
   const [left, right] = ["Ladder left", "Ladder right"];
   b.derive("ladderWidth", "8 mm", "Width of a ladder");
-  b.derive("ladderOut", "tankRadius + 2 * printClearance + 2.5 mm", "Outside of a ladder, from the middle");
+  // It passes over a middle band, or lies close to the tank.
+  b.derive("ladderBack", overBand ? "tankRadius + 2 * printClearance + 1.3 mm" : "tankRadius + max(printClearance, 0.1 mm)", "Radius of the hollow back of a ladder");
+  b.derive("ladderOut", "ladderBack + 1.2 mm", "Outside of a ladder, from the middle");
   b.derive("ladderTop", "tankAxis + 0.6 * tankRadius", "Top of a ladder");
   b.count("rungCount", "max(1, floor((ladderTop - deckHeight - 1.6 mm) / 3.6 mm))", "Openings between the rungs, a whole number");
   b.derive("rungPitch", "(ladderTop - deckHeight - 1.4 mm) / rungCount", "Distance between rungs");
   b.box(left, { body: left }, ["-ladderWidth / 2", "ladderWidth / 2"], ["0.78 * tankRadius", "ladderOut"], ["deckHeight", "ladderTop"]);
-  b.cylinder("Ladder back", { cut: left }, { base: ["-ladderWidth", 0, "tankAxis"], axis: "X", r: "tankRadius + 2 * printClearance + 1.3 mm", h: "2 * ladderWidth" });
+  b.cylinder("Ladder back", { cut: left }, { base: ["-ladderWidth", 0, "tankAxis"], axis: "X", r: "ladderBack", h: "2 * ladderWidth" });
   b.box("Rung opening", { cut: left }, ["-ladderWidth / 2 + 1.6 mm", "ladderWidth / 2 - 1.6 mm"], ["0 mm", "ladderOut + 1 mm"], ["deckHeight + 1.4 mm", "deckHeight + rungPitch"]);
   b.repeat("Rung openings", ["Rung opening"], [0, 0, 1], "rungCount", "rungPitch");
   b.mirror("Right ladder", [left], "XZ", [right]);

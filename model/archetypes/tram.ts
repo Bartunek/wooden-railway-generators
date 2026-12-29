@@ -2,7 +2,7 @@
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Builder, Expr, Span } from "../builder.ts";
 import { drop, raisedRoof, roof, roofParams, roundRect } from "../kit/bodywork.ts";
-import { CABIN_WALL, LEAN_START, RAKED_CORNER, cabinParams, cabinRibs, cabinWalls, coreDowels, frontAt, hollowCabin, lamps, sideWindows, windscreens, type CabinShape } from "../kit/cabin.ts";
+import { CABIN_WALL, leanStart, cabinParams, cabinRibs, cabinWalls, coreDowels, frontAt, hollowCabin, lamps, sideWindows, windscreens, type CabinShape } from "../kit/cabin.ts";
 import { declareChassis } from "../kit/chassis.ts";
 
 const [LOWER, UPPER, ROOF, WINDOWS, PICKUP] = ["Lower body", "Upper body", "Roof", "Windows", "Current pickup"];
@@ -13,9 +13,11 @@ export function tram(b: Builder, spec: TrainSpec): void {
   cabinParams(b, true);
   b.derive("bodyEnd", "bodyLength / 2 - 1 mm", "End of the body at the deck, from the middle");
   b.derive("bodySide", "bodyWidth / 2 - 1 mm", "Outside of the walls, under the roof's overhang");
-  b.derive("beltLine", LEAN_START, "Where the two colours meet and the ends start to lean back");
-  b.derive("bodyCorner", RAKED_CORNER, "Rounding of the body corners");
-  const shape: CabinShape = { body: LOWER, x: ["-bodyEnd", "bodyEnd"], side: "bodySide", corner: "bodyCorner", raked: "both", belt: "beltLine", squareRear: false };
+  b.derive("bodyCorner", "max(0 mm, cornerRadius - 1 mm)", "Rounding of the body corners");
+  const lean = leanStart(b, "bodyCorner");
+  b.derive("leanFrom", lean, "Where the ends start to lean back");
+  b.derive("beltLine", "windowSill - min(1 mm, 0.45 * (windowSill - deckHeight))", "Where the two colours meet");
+  const shape: CabinShape = { body: LOWER, x: ["-bodyEnd", "bodyEnd"], side: "bodySide", corner: "bodyCorner", raked: "both", belt: "leanFrom", foot: lean !== "deckHeight", squareRear: false };
 
   cabinWalls(b, shape);
   hollowCabin(b, shape, WINDOWS);
@@ -25,7 +27,7 @@ export function tram(b: Builder, spec: TrainSpec): void {
   sideWindows(b, "Side windows", LOWER, ["-windowZone", "windowZone"], Number(o["windowCount"]));
   if (doors) doorways(b);
   windscreens(b, "Windscreen", shape, { panes: 1, ends: "both" });
-  b.derive("lampRadius", "min(2.4 mm, 0.5 * (beltLine - deckHeight) - 0.8 mm - printClearance)", "Radius of the headlamps");
+  b.derive("lampRadius", "min(2.4 mm, 0.5 * (min(leanFrom, beltLine) - deckHeight) - 0.8 mm - printClearance)", "Radius of the headlamps");
   const lamp = b.v("lampRadius") >= 1.1;
   if (lamp) {
     b.cylinder("Rear headlamp socket", { cut: LOWER }, { base: ["-bodyEnd - 2 mm", 0, "(deckHeight + beltLine) / 2"], axis: "X", r: "lampRadius + printClearance", h: "2.8 mm" });
@@ -89,11 +91,20 @@ function pickup(b: Builder, bow: boolean, lantern: boolean): void {
     return;
   }
   b.box("Pickup slot", { cut: ROOF }, [`-4 mm - ${g}`, `4 mm + ${g}`], [`-${half} - ${g}`, `${half} + ${g}`], ["pickupFoot", "roofTop + 1 mm"]);
-  b.derive("poleLean", "2 mm + 1.1 * pickupHeight", "How far the pole leans to the rear");
   const step = "roofTop + min(1 mm, 0.4 * pickupHeight)";
+  // The pole ends inside a round head: a bare end would be a sharp edge
+  b.derive("headRadius", "min(1.5 mm, 0.45 * pickupHeight)", "Radius of the pole's round head");
+  const head = "pickupTop - headRadius";
+  b.derive("poleLean", `max(0.1 mm, ${head} - (${step}))`, "How far the pole leans to the rear: 45 degrees");
+  // Half the width of the pole, measured level: 2.2 mm across
+  const half45 = "1.55 mm";
   b.prism(PICKUP, { body: PICKUP }, {
     plane: "XZ", span: [`-${half}`, half],
-    points: [["-4 mm", "pickupFoot"], ["4 mm", "pickupFoot"], ["4 mm", step], ["2.8 mm", step], ["2.6 mm - poleLean", "pickupTop"], ["-poleLean", "pickupTop"], ["-0.4 mm", step], ["-4 mm", step]],
+    points: [["-4 mm", "pickupFoot"], ["4 mm", "pickupFoot"], ["4 mm", step], [`0.6 mm + ${half45}`, step], [`0.6 mm + ${half45} - poleLean`, `${step} + poleLean`], [`0.6 mm - ${half45} - poleLean`, `${step} + poleLean`], [`0.6 mm - ${half45}`, step], ["-4 mm", step]],
   });
+  const knob = "Pickup head";
+  b.cylinder(knob, { body: knob }, { base: ["0.6 mm - poleLean", `-${half}`, head], axis: "Y", r: "headRadius", h: "pickupThickness" });
+  b.round("Pickup head edges", knob, "min(0.5 mm, 0.35 * headRadius)", [["0.6 mm - poleLean", `-${half}`, "pickupTop"], ["0.6 mm - poleLean", half, "pickupTop"]]);
+  b.combine("Pickup head joined", "join", PICKUP, [knob]);
   b.part(PICKUP, { slot: "pickup", role: "detail", print: { at: [0, `-${half}`, "(pickupFoot + roofTop) / 2"], down: "-Y", note: "Lies on its side, no supports." } });
 }

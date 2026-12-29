@@ -76,8 +76,7 @@ export class Builder {
 
   /** A parameter the user drives, straight from the catalog. */
   drive(def: ParamDef, value: number): void {
-    const comment = `${def.label} (${def.unit}), ${def.min} to ${def.max}. ${def.help}`;
-    this.do("parameters.add", { name: def.key, expression: `${value} ${def.unit}`, unit: def.unit, comment, favorite: !def.advanced });
+    this.do("parameters.add", { name: def.key, expression: `${value} ${def.unit}`, unit: def.unit, comment: `${def.label} (${def.unit}). ${def.help}`, favorite: !def.advanced });
     this.#scope.set(def.key, def.unit === "deg" ? (value * Math.PI) / 180 : value);
     this.#params[def.key] = value;
   }

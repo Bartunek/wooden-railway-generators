@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import { ALL_PRESETS } from "../shared/catalog.ts";
 import { measure } from "../shared/hints.ts";
 import { specFromPreset } from "../shared/spec.ts";
-import { buildCommands } from "./index.ts";
+import { buildFile } from "./index.ts";
 import { build, findCli } from "./solidcraft.ts";
 
 const JOBS = Number(process.env["LIBRARY_JOBS"] ?? 4);
@@ -29,7 +29,7 @@ const LIGHTING = {
 
 async function make(id: string, folder: string, designs: boolean): Promise<void> {
   const spec = specFromPreset(id);
-  const plan = buildCommands(spec);
+  const plan = buildFile(spec);
   if (designs) {
     const design = join(LIBRARY, `${id}.sc`);
     // SolidCraft would keep an existing file as .sc.bak beside the new one.

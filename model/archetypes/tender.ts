@@ -1,7 +1,7 @@
 /** Tender: a bunker with a heap of coal or wood in front of a closed water tank, under a coloured rim. */
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Builder, Span } from "../builder.ts";
-import { roundedBox, roundRect, seat } from "../kit/bodywork.ts";
+import { roundedBox, roundRect } from "../kit/bodywork.ts";
 import { heap, type HeapKind } from "../kit/cargo.ts";
 import { declareChassis } from "../kit/chassis.ts";
 import { dowelJoint } from "../kit/hardware.ts";
@@ -35,7 +35,7 @@ export function tender(b: Builder, spec: TrainSpec): void {
   // Round filler lid on the tank
   b.derive("lidX", "(bunkerRear - bodyLength / 2) / 2", "Middle of the filler lid");
   b.derive("lidRadius", "min(0.42 * (bunkerRear + bodyLength / 2) - 0.4 mm, 0.3 * bodyWidth, 6 mm)", "Radius of the filler lid");
-  seat(b, LID, [RIM_PART], ["lidX", 0, "rimTop - 0.8 mm"], "lidRadius");
+  b.cylinder("Filler lid seat", { cut: RIM_PART }, { base: ["lidX", 0, "rimTop - 0.8 mm"], axis: "Z", r: "lidRadius + printClearance", h: "40 mm" });
   b.cylinder(LID, { body: LID }, { base: ["lidX", 0, "rimTop - 0.8 mm"], axis: "Z", r: "lidRadius", h: "lidHeight + 0.8 mm" });
   b.round("Filler lid edge", LID, "min(0.6 mm, 0.5 * lidHeight)", [["lidX + lidRadius", 0, "height"]]);
 

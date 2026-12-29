@@ -116,7 +116,7 @@ export const KIT_PARAMS = {
   height: mm("Height", "Size", [24, 46, 62], "Top of the body above the groove floor. Chimneys, pantographs and loads may reach higher."),
   deckHeight: mm("Deck height", "Size", [18.2, 23, 32], "Top of the chassis above the groove floor. The wheels sit under it.", 0.1),
   cornerRadius: mm("Corner radius", "Size", [0, 3, 12], "Rounds the vertical corners of the body. Also gives more room between coupled vehicles in curves."),
-  edgeRadius: mm("Edge rounding", "Size", [0, 1, 3], "Rounds the exposed edges so they are pleasant to hold.", 0.1),
+  edgeRadius: mm("Edge rounding", "Size", [0, 1, 1.3], "Rounds the exposed edges so they are pleasant to hold. More would use up the thin edges of deck and roof.", 0.1),
   underbodyHeight: advanced(mm("Underbody height", "Running gear", [4, c.undersideAboveGrooveFloor.nominal, 8], "Underside of the chassis above the groove floor. The track top is at 3.", 0.1)),
   chassisWidth: advanced(mm("Undercarriage width", "Running gear", [14, c.undercarriageWidth.nominal, 22], "Width of the chassis block between the wheels.", 0.1)),
   wheelbase: mm("Wheelbase", "Running gear", [22, c.wheelbaseStrictSmallCurve.nominal, 120], "Distance between the two axles. A long wheelbase binds in curves."),
@@ -165,6 +165,10 @@ export const MIN_WALL = 1.2;
 export const MAGNET_COVER = MIN_WALL;
 /** The slot behind such a magnet: longer than the magnet by `play`, and long enough for a plug around its pin. */
 export const PLUG_SLOT = { play: 0.6, least: 4.4 };
+/** The square part around the plug stands out this much from the round coupler, so that the two never just touch. */
+export const KEEL_EXTRA = 0.1;
+/** Rounding of the coupler's front edge, as far as its wall allows: it helps at the foot of ramps. */
+export const couplerRounding = (couplerWall: number): number => Math.min(1, 0.75 * couplerWall);
 /** How far that slot may reach into the body, clear of the axles. */
 export const PLUG_REACH = 4;
 
@@ -531,7 +535,7 @@ const list: Archetype[] = [
       windowHeight: windowHeight(7.5),
       doorWidth: mm("Door width", "Doors", [5, 9, 18], "Width of the doors at both ends."),
       lanternHeight: mm("Roof lantern height", "Roof", [1, 2, 6], "Height of the raised middle part of the roof."),
-      pickupHeight: mm("Current pickup height", "Roof", [1.5, 3, 12], "Height of the pole or bow above the roof."),
+      pickupHeight: mm("Current pickup height", "Roof", [2.5, 3, 12], "Height of the pole or bow above the roof."),
     },
     options: {
       windowCount: count("Side windows", "Windows", [1, 4, 7], "Windows between the doors."),
@@ -769,7 +773,7 @@ const list: Archetype[] = [
     tops: (p, o) => [o.clerestory ? { z: p.height + p.clerestoryHeight, param: "clerestoryHeight" } : { z: p.height, param: "height" }],
     problems: (p, o) => {
       const n = Number(o.windowCount);
-      const needed = n * p.windowWidth + (n + 1) * 2 + (o.doors ? 2 * (p.doorWidth + 2) : 0);
+      const needed = n * p.windowWidth + (n + 1) * 2 + (o.doors ? 2 * (p.doorWidth + Math.max(2.6, p.cornerRadius + 0.5) - 2) : 0);
       return [
         bodyAboveDeck(p, 14), ...roofFits(p), wallsFit(p),
         problem(p.windowHeight > sideWall(p) - 6.2, "windowHeight", `The windows are too tall for the side wall (${sideWall(p).toFixed(1)} mm, and 6.2 mm must remain).`),
@@ -789,8 +793,8 @@ const list: Archetype[] = [
     params: {
       logDiameter: mm("Log diameter", "Logs", [5, 9, 24], "Diameter of each log."),
       logLength: mm("Log length", "Logs", [20, 66, 156], "Length of the logs."),
-      bolsterHeight: mm("Bolster height", "Stakes", [1.5, 3, 8], "Height of the cross beams under the logs."),
-      bolsterWidth: mm("Bolster width", "Stakes", [3, 6, 14], "Width of the cross beams along the wagon."),
+      bolsterHeight: mm("Bolster height", "Stakes", [1.5, 3, 8], "Height of the cross beams under the logs. From 2.4 a hidden dowel holds each beam, if it is also 6 wide."),
+      bolsterWidth: mm("Bolster width", "Stakes", [3, 6, 14], "Width of the cross beams along the wagon. From 6 a hidden dowel holds each beam, if it is also 2.4 high."),
       stakeThickness: mm("Stake thickness", "Stakes", [2, 3, 6], "Thickness of the stakes across the wagon."),
       stakeAngle: deg("Stake angle", "Stakes", [75, 90, 90], "Slope of the stakes from the horizontal. The body width is measured at their tops."),
     },

@@ -1,7 +1,7 @@
 /** Shunter: a low bonnet with grille slots, lamps and an exhaust, and a roomy cab at the rear or in the middle. */
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Builder, Expr3, Span } from "../builder.ts";
-import { roof, roofParams, seat } from "../kit/bodywork.ts";
+import { roof, roofParams } from "../kit/bodywork.ts";
 import { CABIN_WALL, cabinParams, cabinRibs, cabinWalls, coreDowels, hollowCabin, lamps, sideWindows, windscreens, type CabinShape } from "../kit/cabin.ts";
 import { declareChassis } from "../kit/chassis.ts";
 import { dowelJoint } from "../kit/hardware.ts";
@@ -68,7 +68,7 @@ export function shunter(b: Builder, spec: TrainSpec): void {
     b.derive("exhaustX", "cabFront + max(exhaustDiameter / 2 + 1.2 mm, min(0.62 * bonnetFlat, bonnetFlat - exhaustDiameter / 2 - 1.6 mm))", "Position of the exhaust");
     b.derive("exhaustFoot", "bonnetTop - 1.2 mm", "Underside of the exhaust, let into the bonnet");
     b.derive("exhaustTop", "bonnetTop + exhaustHeight", "Top of the exhaust");
-    seat(b, EXHAUST, [BONNET], ["exhaustX", 0, "exhaustFoot"], "exhaustDiameter / 2");
+    b.cylinder("Exhaust seat", { cut: BONNET }, { base: ["exhaustX", 0, "exhaustFoot"], axis: "Z", r: "exhaustDiameter / 2 + printClearance", h: "40 mm" });
     b.cylinder(EXHAUST, { body: EXHAUST }, { base: ["exhaustX", 0, "exhaustFoot"], axis: "Z", r: "exhaustDiameter / 2", h: "exhaustTop - exhaustFoot" });
     b.round("Exhaust rim", EXHAUST, "min(0.5 mm, 0.4 * exhaustHeight)", [["exhaustX + exhaustDiameter / 2", 0, "exhaustTop"]]);
     b.cylinder("Exhaust opening", { cut: EXHAUST }, { base: ["exhaustX", 0, "exhaustTop - min(2.5 mm, 0.6 * exhaustHeight)"], axis: "Z", r: "min(0.28 * exhaustDiameter, exhaustDiameter / 2 - 1.25 mm)", h: "exhaustHeight + 2 mm" });

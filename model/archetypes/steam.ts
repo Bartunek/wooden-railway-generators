@@ -36,7 +36,7 @@ export function steam(b: Builder, spec: TrainSpec): void {
   b.derive("chimneyX", `(smokeboxRear + ${shell}) / 2`, "Chimney position");
   b.derive("chimneyFoot", `boilerTop - ${drop("boilerRadius", "chimneyDiameter / 2")} - 0.8 mm`, "Underside of the chimney, let into the smokebox");
   b.derive("chimneyTop", "boilerTop + chimneyHeight", "Top of the chimney");
-  seat(b, CHIMNEY, [SMOKEBOX], ["chimneyX", 0, "chimneyFoot"], "chimneyDiameter / 2");
+  seat(b, CHIMNEY, [SMOKEBOX], ["chimneyX", 0, "chimneyFoot"], "chimneyDiameter / 2", { axis: "boilerAxis", radius: "boilerRadius" });
   chimney(b, spec);
   b.round("Chimney rim", CHIMNEY, "min(0.5 mm, 0.12 * chimneyDiameter)", [["chimneyX + chimneyMouth", 0, "chimneyTop"]]);
   b.cylinder("Chimney flue", { cut: CHIMNEY }, { base: ["chimneyX", 0, "chimneyTop - 0.6 * chimneyHeight"], axis: "Z", r: "0.55 * min(chimneyMouth, chimneyDiameter / 2)", h: "chimneyHeight" });
@@ -57,7 +57,7 @@ export function steam(b: Builder, spec: TrainSpec): void {
     const x = `smokeboxRear - ${i + 1} * trimGap - ${before("dome")} * domeDiameter - ${before("band")} * bandWidth - ${own} / 2`;
     if (kind === "dome") {
       const name = `Dome ${domeNames.length + 1}`;
-      seat(b, name, [BOILER], [x, 0, "domeFoot"], "domeDiameter / 2");
+      seat(b, name, [BOILER], [x, 0, "domeFoot"], "domeDiameter / 2", { axis: "boilerAxis", radius: "boilerRadius" });
       dome(b, name, [x, 0, "domeFoot"], "domeDiameter / 2", "boilerTop + domeHeight", "domeHeight");
       domeNames.push(name);
     } else {

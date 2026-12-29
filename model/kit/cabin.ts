@@ -10,11 +10,15 @@ import { CHASSIS } from "./names.ts";
 /** Thickness of the walls around the core. */
 export const CABIN_WALL = "cabinWall";
 
-/** Raked ends lean back from just under the windows, but high enough above the deck for the inner walls to turn as well. */
-export const LEAN_START = `max(windowSill - 1 mm, deckHeight + (${CABIN_WALL} + printClearance) * rakeKink + 0.4 mm)`;
+/** Top of the block behind the windows, just under the roof. */
+export const CORE_TOP = "(eaves - max(printClearance, 0.1 mm))";
 
-/** Rounding of raked ends. A round larger than this has no room to turn where the end starts to lean, at `beltLine`. */
-export const RAKED_CORNER = "min(max(0 mm, cornerRadius - 1 mm), (beltLine - deckHeight - 0.4 mm) / max(rakeKink, 0.02))";
+/**
+ * Where raked ends start to lean, as an expression: just under the windows if an upright foot of a clear 2 mm is left there
+ * for the rounded corners to turn in, or else right at the deck. `corner` is the rounding.
+ */
+export const leanStart = (b: Builder, corner: Expr): string =>
+  b.v(`windowSill - 1 mm - deckHeight - max(${corner}, ${CABIN_WALL} + printClearance) * rakeKink`) >= 2 ? "windowSill - 1 mm" : "deckHeight";
 
 export interface CabinShape {
   body: string;
@@ -28,6 +32,8 @@ export interface CabinShape {
   raked: "none" | "front" | "both";
   /** Where the upright lower part of a raked end stops. */
   belt: string;
+  /** False when a raked end leans right from the deck, without an upright part. */
+  foot?: boolean;
   /** A square rear end stands against a neighbour. */
   squareRear: boolean;
 }
@@ -47,6 +53,9 @@ export function cabinParams(b: Builder, raked: boolean): void {
 export const frontAt = (c: Pick<CabinShape, "x" | "belt">, z: Expr, inset: Expr = "0 mm"): string => `((${c.x[1]}) - ((${z}) - (${c.belt})) * rakeRun - (${inset}) * rakeInset)`;
 const roofFront = (c: CabinShape): string => (c.raked === "none" ? `(${c.x[1]})` : frontAt(c, "eaves"));
 
+/** Whether a raked end has an upright foot. */
+const upright = (c: CabinShape): boolean => c.foot !== false;
+
 function outline(c: CabinShape, inset: Expr, z: Span): [Expr, Expr][] {
   const [low, high] = z;
   const rear = `(${c.x[0]}) + (${inset})`;
@@ -54,7 +63,7 @@ function outline(c: CabinShape, inset: Expr, z: Span): [Expr, Expr][] {
   if (c.raked === "none") return [[rear, low], [front, low], [front, high], [rear, high]];
   const kink = `(${c.belt}) - (${inset}) * rakeKink`;
   const top = frontAt(c, high, inset);
-  const ahead: [Expr, Expr][] = [[front, low], [front, kink], [top, high]];
+  const ahead: [Expr, Expr][] = upright(c) ? [[front, low], [front, kink], [top, high]] : [[frontAt(c, low, inset), low], [top, high]];
   if (c.raked === "front") return [[rear, low], ...ahead, [rear, high]];
   return [...ahead, ...ahead.map(([x, zz]): [Expr, Expr] => [`-(${x})`, zz]).reverse()];
 }
@@ -65,16 +74,16 @@ function block(b: Builder, c: CabinShape, body: string, inset: Expr, z: Span, co
   b.prism(body, { body }, { plane: "XZ", span: [`-(${side})`, side], points: outline(c, inset, z) });
   const [low, high] = z;
   const picks: Expr3[] = [];
-  const upright = (x: string, from: Expr, to: Expr) => picks.push(...["", "-1 * "].map((sign): Expr3 => [x, `${sign}(${side})`, `((${from}) + (${to})) / 2`]));
+  const pick = (x: string, from: Expr, to: Expr) => picks.push(...["", "-1 * "].map((sign): Expr3 => [x, `${sign}(${side})`, `((${from}) + (${to})) / 2`]));
   const front = `(${c.x[1]}) - (${inset})`;
-  if (c.raked === "none") upright(front, low, high);
+  if (c.raked === "none") pick(front, low, high);
   else
     for (const sign of c.raked === "both" ? ["", "-1 * "] : [""]) {
       const kink = `(${c.belt}) - (${inset}) * rakeKink`;
-      upright(`${sign}(${front})`, low, kink);
-      upright(`${sign}((${front}) + ${frontAt(c, high, inset)}) / 2`, kink, high);
+      if (upright(c)) pick(`${sign}(${front})`, low, kink);
+      pick(`${sign}(${upright(c) ? `(${front})` : frontAt(c, low, inset)} + ${frontAt(c, high, inset)}) / 2`, upright(c) ? kink : low, high);
     }
-  if (c.raked !== "both" && !c.squareRear) upright(`(${c.x[0]}) + (${inset})`, low, high);
+  if (c.raked !== "both" && !c.squareRear) pick(`(${c.x[0]}) + (${inset})`, low, high);
   b.round(`${body} corners`, body, corner, picks);
 }
 
@@ -90,7 +99,7 @@ export function hollowCabin(b: Builder, c: CabinShape, core: string): void {
   b.combine(`${c.body} hollow`, "cut", c.body, [tool]);
   // Never quite touching: equal round shapes on top of each other cannot be told apart reliably.
   b.derive("coreGap", "max(printClearance, 0.05 mm)", "Gap between the walls and the block behind the windows");
-  block(b, c, core, `${CABIN_WALL} + coreGap`, ["deckHeight", "eaves - max(printClearance, 0.1 mm)"], `max(0.6 mm, (${c.corner}) - ${CABIN_WALL} - coreGap)`);
+  block(b, c, core, `${CABIN_WALL} + coreGap`, ["deckHeight", CORE_TOP], `max(0.6 mm, (${c.corner}) - ${CABIN_WALL} - coreGap)`);
 }
 
 /** Straight windows in both sides, evenly spread over a length. */

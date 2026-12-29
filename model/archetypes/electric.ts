@@ -3,7 +3,7 @@ import { FOLDED_PANTOGRAPH_HEIGHT } from "../../shared/catalog.ts";
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Builder, Expr, Span } from "../builder.ts";
 import { drop, roof, roofParams, roundRect } from "../kit/bodywork.ts";
-import { LEAN_START, RAKED_CORNER, cabinParams, cabinRibs, cabinWalls, cabWindow, coreDowels, endLamps, frontAt, hollowCabin, LEAST_STRIPE_HALF, sideWindows, STRIPE_HALF, STRIPE_Z, stripePrint, stripes, windscreens, type CabinShape } from "../kit/cabin.ts";
+import { leanStart, cabinParams, cabinRibs, cabinWalls, cabWindow, coreDowels, endLamps, frontAt, hollowCabin, LEAST_STRIPE_HALF, sideWindows, STRIPE_HALF, STRIPE_Z, stripePrint, stripes, windscreens, type CabinShape } from "../kit/cabin.ts";
 import { declareChassis } from "../kit/chassis.ts";
 
 const [BODY, ROOF, WINDOWS] = ["Body", "Roof", "Windows"];
@@ -14,9 +14,10 @@ export function electric(b: Builder, spec: TrainSpec): void {
   cabinParams(b, true);
   b.derive("bodyEnd", "bodyLength / 2 - 1 mm", "End of the body at the deck, from the middle");
   b.derive("bodySide", "bodyWidth / 2 - 1 mm", "Outside of the walls, under the roof's overhang");
-  b.derive("beltLine", LEAN_START, "Where the ends start to lean back");
-  b.derive("bodyCorner", RAKED_CORNER, "Rounding of the body corners");
-  const shape: CabinShape = { body: BODY, x: ["-bodyEnd", "bodyEnd"], side: "bodySide", corner: "bodyCorner", raked: "both", belt: "beltLine", squareRear: false };
+  b.derive("bodyCorner", "max(0 mm, cornerRadius - 1 mm)", "Rounding of the body corners");
+  const lean = leanStart(b, "bodyCorner");
+  b.derive("beltLine", lean, "Where the ends start to lean back");
+  const shape: CabinShape = { body: BODY, x: ["-bodyEnd", "bodyEnd"], side: "bodySide", corner: "bodyCorner", raked: "both", belt: "beltLine", foot: lean !== "deckHeight", squareRear: false };
 
   cabinWalls(b, shape);
   hollowCabin(b, shape, WINDOWS);

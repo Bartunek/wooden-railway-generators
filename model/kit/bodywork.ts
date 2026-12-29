@@ -56,12 +56,12 @@ export function raisedRoof(b: Builder, roofBody: string, x: Span, top: Expr, ris
   b.combine("Raised roof joined", "join", roofBody, [body]);
 }
 
-/** Ribs on top of the side walls that drop into grooves in the roof, so that it sits straight when glued. */
-export function roofRibs(b: Builder, walls: string, roofBody: string, x: Span, o: { outside: Expr; wall: Expr }): void {
+/** Ribs on top of the side walls that drop into grooves in the roof, so that it sits straight when glued. `top` is where the walls end, if not at the eaves. */
+export function roofRibs(b: Builder, walls: string, roofBody: string, x: Span, o: { outside: Expr; wall: Expr; top?: Expr }): void {
   b.derive("ribWidth", `min(1.2 mm, (${o.wall}) - 0.4 mm)`, "Width of the ribs that locate the roof");
   for (const [side, sign] of [["left", "1"], ["right", "-1"]] as const) {
     const y = `${sign} * ((${o.outside}) - (${o.wall}) / 2)`;
-    b.box(`Roof rib ${side}`, { join: walls }, x, [`${y} - ribWidth / 2`, `${y} + ribWidth / 2`], ["eaves - 0.5 mm", "eaves + 1 mm"]);
+    b.box(`Roof rib ${side}`, { join: walls }, x, [`${y} - ribWidth / 2`, `${y} + ribWidth / 2`], [`(${o.top ?? "eaves"}) - 0.5 mm`, "eaves + 1 mm"]);
     b.box(`Roof groove ${side}`, { cut: roofBody }, [`(${x[0]}) - printClearance - 0.1 mm`, `(${x[1]}) + printClearance + 0.1 mm`], [`${y} - ribWidth / 2 - printClearance`, `${y} + ribWidth / 2 + printClearance`], ["eaves - 1 mm", "eaves + 1.2 mm"]);
   }
 }
@@ -93,9 +93,15 @@ export function roundedBox(b: Builder, body: string, x: Span, y: Span, z: Span, 
 /** How far the top of a lying cylinder drops at a distance from its middle. */
 export const drop = (radius: Expr, offset: Expr): string => `((${radius}) - sqrt((${radius})^2 - (${offset})^2))`;
 
-/** A flat round seat cut into a lying cylinder, so that a flat-bottomed dome or chimney stands on it without a gap. */
-export function seat(b: Builder, name: string, targets: string[], at: Expr3, radius: Expr): void {
-  b.cylinder(`${name} seat`, { cut: targets }, { base: at, axis: "Z" as Axis, r: `(${radius}) + printClearance`, h: "40 mm" });
+/**
+ * A flat seat cut into a lying cylinder (`on`), so that a flat-bottomed dome or chimney stands on it without a gap. It is
+ * round, or goes right across where a wide dome would leave thin slivers of the cylinder standing beside it.
+ */
+export function seat(b: Builder, name: string, targets: string[], at: Expr3, radius: Expr, on: { axis: Expr; radius: Expr }): void {
+  const r = `(${radius}) + printClearance`;
+  const beside = `sqrt((${on.radius})^2 - ((${at[2]}) - (${on.axis}))^2) - (${r})`;
+  if (b.v(beside) >= 1) b.cylinder(`${name} seat`, { cut: targets }, { base: at, axis: "Z" as Axis, r, h: "40 mm" });
+  else b.box(`${name} seat`, { cut: targets }, [`(${at[0]}) - (${r})`, `(${at[0]}) + (${r})`], ["-bodyWidth", "bodyWidth"], [at[2], `(${at[2]}) + 40 mm`]);
 }
 
 /** A low round dome with a flat underside, from `z` up to `top`. */

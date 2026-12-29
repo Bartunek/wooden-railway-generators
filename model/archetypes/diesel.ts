@@ -1,7 +1,7 @@
 /** Diesel locomotive: a cab with a nose and a raked windscreen, one or two of them, and an engine body with walkways, grilles and roof fans. */
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Builder, Expr3, Span } from "../builder.ts";
-import { drop, roof, roofParams, seat } from "../kit/bodywork.ts";
+import { drop, roof, roofParams } from "../kit/bodywork.ts";
 import { CABIN_WALL, cabinParams, cabinRibs, cabinWalls, cabWindow, frontAt, hollowCabin, LEAST_STRIPE_HALF, lamps, stripePrint, stripes, windscreens, type CabinShape } from "../kit/cabin.ts";
 import { declareChassis } from "../kit/chassis.ts";
 import { dowelJoint } from "../kit/hardware.ts";
@@ -126,7 +126,7 @@ function engine(b: Builder, spec: TrainSpec, double: boolean, striped: boolean, 
     const names = Array.from({ length: fans }, (_, i) => `Roof fan ${i + 1}`);
     names.forEach((name, i) => {
       const x = `cabRear - 0.5 mm - ${i + 0.5} * fanPitch`;
-      seat(b, name, [ROOF], [x, 0, "fanFoot"], "fanRadius");
+      b.cylinder(`${name} seat`, { cut: ROOF }, { base: [x, 0, "fanFoot"], axis: "Z", r: "fanRadius + printClearance", h: "40 mm" });
       b.cylinder(name, { body: name }, { base: [x, 0, "fanFoot"], axis: "Z", r: "fanRadius", h: "height + fanHeight - fanFoot" });
       b.round(`${name} edge`, name, "min(0.5 mm, 0.4 * fanHeight)", [[`${x} + fanRadius`, 0, "height + fanHeight"]]);
       // A round opening with a hub and a cross of blades

@@ -173,9 +173,9 @@ function scatter(seed: number): () => number {
 /** Split logs lying lengthwise side by side, the middle ones highest. */
 function logs(b: Builder, body: string, h: Heap): void {
   const [x0, x1] = h.x;
-  b.count("woodCount", `max(3, floor(2 * (${h.side}) / 5.2 mm))`, "Logs side by side, a whole number");
+  b.count("woodCount", `max(3, ceil(2 * (${h.side}) / min(5.4 mm, (${h.top} - (${h.floor})) / 1.65)))`, "Logs side by side, a whole number");
   b.derive("woodPitch", `2 * (${h.side}) / woodCount`, "Distance between the logs");
-  b.derive("woodRadius", "0.56 * woodPitch", "Radius of a log. Neighbours run into each other, which makes one part");
+  b.derive("woodRadius", "0.56 * woodPitch", "Radius of a log. Neighbours run into each other, which makes one part. A low bunker gets thinner logs");
   const n = b.v("woodCount");
   b.derive("woodDrop", `min(0.9 * woodRadius, 0.8 * (${h.top} - (${h.edge})))`, "How much lower the outer logs lie than the middle one");
   b.box("Wood bed", { cut: body }, ["-bodyLength", "bodyLength"], ["-bodyWidth", "bodyWidth"], [`${h.top} - woodDrop - woodRadius`, `${h.top} + 10 mm`]);

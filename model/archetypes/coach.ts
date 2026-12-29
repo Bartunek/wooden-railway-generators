@@ -29,7 +29,8 @@ export function coach(b: Builder, spec: TrainSpec): void {
   }
   const count = Number(o["windowCount"]);
   const doors = Boolean(o["doors"]);
-  b.derive("windowZone", `bodyLength / 2 - ${doors ? "doorWidth - 3.6 mm" : "2 mm"} - 0.3 * min(wallCorner, 4 mm)`, "Half the length that the windows share");
+  b.derive("doorPlace", "max(2.6 mm, cornerRadius + 0.5 mm)", "Distance of the doors from the ends, on the straight part of the sides");
+  b.derive("windowZone", `bodyLength / 2 - ${doors ? "doorPlace - doorWidth - 1 mm" : "2 mm - 0.3 * min(wallCorner, 4 mm)"}`, "Half the length that the windows share");
   b.derive("windowPitch", `min(windowWidth + 6 mm, (2 * windowZone - windowWidth - 1 mm) / ${Math.max(1, count - 1)})`, "Distance between windows");
   windows(b, count, hollow);
   if (doors) recesses(b);
@@ -103,7 +104,6 @@ const doorX: Span = ["bodyLength / 2 - doorPlace - doorWidth", "bodyLength / 2 -
 const doorZ: Span = ["deckHeight + 0.8 mm + printClearance", "min(eaves - 0.5 mm, windowTop + 0.8 mm)"];
 
 function recesses(b: Builder): void {
-  b.derive("doorPlace", "2 mm + 0.3 * min(wallCorner, 4 mm)", "Distance of the doors from the ends");
   const gap = "printClearance";
   const x: Span = [`${doorX[0]} - ${gap}`, `${doorX[1]} + ${gap}`];
   const z: Span = [`${doorZ[0]} - ${gap}`, `${doorZ[1]} + min(${gap}, 0.3 mm)`];

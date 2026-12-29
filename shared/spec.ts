@@ -1,6 +1,7 @@
 /** The vehicle and train documents: types, creation, strict validation and JSON. Nothing is ever clamped silently. */
+import { COMPAT } from "./compat.ts";
 import {
-  ALL_PRESETS, CATALOG, isArchetypeId, MAGNET_COVER, MIN_WALL, PLUG_REACH, PLUG_SLOT, WHEEL_ROOM,
+  ALL_PRESETS, CATALOG, couplerRounding, isArchetypeId, KEEL_EXTRA, MAGNET_COVER, MIN_WALL, PLUG_REACH, PLUG_SLOT, WHEEL_ROOM,
   type Archetype, type ArchetypeId, type KitOption, type KitParam, type OptionDef, type OptionValue,
 } from "./catalog.ts";
 
@@ -214,6 +215,60 @@ const RING_MAGNET = { diameter: 8, thickness: 2 };
 /** Thinnest axle keeper that holds a countersunk M3 screw. */
 const KEEPER = 2;
 
+/** Everything but the wheels stays this far above the track top. This app's choice: room for joints and dirt. */
+export const TRACK_CLEARANCE = 1;
+const LEAST_ABOVE_FLOOR = COMPAT.grooveDepth.nominal + TRACK_CLEARANCE;
+
+export interface LowestPoints {
+  /** Lowest point of each, above the groove floor. `coupler` is null without couplers. */
+  coupler: number | null;
+  hub: number;
+  undercarriage: number;
+  /** The lowest of them all, and the parameter that moves it. */
+  lowest: { z: number; param: string };
+}
+type Shape = Pick<TrainSpec, "params" | "options">;
+
+const couplerRadius = (p: TrainSpec["params"]): number => (p.magnetDiameter + p.magnetClearance) / 2 + p.couplerWall;
+
+/** The lowest points of a vehicle apart from the treads, which run in the grooves. The track top is at `COMPAT.grooveDepth`. */
+export function lowestPoints({ params: p, options: o }: Shape): LowestPoints {
+  // The square part around a magnet plug is a little larger than the round coupler.
+  const coupler = o.coupler === "none" ? null : p.couplerHeight - couplerRadius(p) - (o.coupler === "magnet-press" ? KEEL_EXTRA : 0);
+  const hub = (p.wheelDiameter - p.hubDiameter) / 2;
+  const undercarriage = p.underbodyHeight;
+  const all = [{ z: undercarriage, param: "underbodyHeight" }, { z: hub, param: "hubDiameter" }, ...(coupler === null ? [] : [{ z: coupler, param: "couplerHeight" }])];
+  return { coupler, hub, undercarriage, lowest: all.reduce((a, b) => (b.z < a.z ? b : a)) };
+}
+
+export interface ProfilePoint {
+  part: "coupler" | "undercarriage";
+  /** Distance from the middle of the vehicle along the track. Both ends are the same. */
+  x: number;
+  /** Height above the groove floor. */
+  z: number;
+}
+
+/**
+ * The points of the underside that can touch a hollow in the track first, such as the foot of a ramp: the undercarriage from
+ * its middle to its end, then the coupler's lower front edge with its rounding. All of it follows from the parameters, so
+ * another magnet height or wheelbase needs no other change.
+ */
+export function undersideProfile({ params: p, options: o }: Shape): ProfilePoint[] {
+  const half = p.bodyLength / 2;
+  const points: ProfilePoint[] = [{ part: "undercarriage", x: 0, z: p.underbodyHeight }, { part: "undercarriage", x: half - 1, z: p.underbodyHeight }];
+  if (o.coupler === "none") return points;
+  const end = half + p.couplerProtrusion;
+  const r = couplerRounding(p.couplerWall);
+  const bottom = p.couplerHeight - couplerRadius(p);
+  if (o.coupler === "magnet-press") points.push({ part: "coupler", x: end - MAGNET_COVER - p.magnetThickness + MIN_WALL, z: bottom - KEEL_EXTRA });
+  for (let i = 0; i <= 6; i++) {
+    const a = (i / 6) * (Math.PI / 2);
+    points.push({ part: "coupler", x: end - r + r * Math.sin(a), z: bottom + r - r * Math.cos(a) });
+  }
+  return points;
+}
+
 function geometryIssues(spec: TrainSpec, type: Archetype): SpecIssue[] {
   const p = spec.params;
   const o = spec.options;
@@ -238,7 +293,9 @@ function geometryIssues(spec: TrainSpec, type: Archetype): SpecIssue[] {
   need(p.hubWidth >= p.wheelWidth - EPS, "hubWidth", "The wheel cannot be narrower at the hub than at the tread.");
   const leastHub = p.axleDiameter + 2 * MIN_WALL + (o.assembly === "printed-axle" ? 2 * p.printClearance : 0);
   need(p.hubDiameter >= leastHub - EPS, "hubDiameter", `The hub is too thin around the axle. It must be at least ${n(leastHub)} mm.`);
-  need(p.hubDiameter <= p.wheelDiameter - 6 + EPS, "hubDiameter", `The hub is too large for the wheel. It can be at most ${n(p.wheelDiameter - 6)} mm.`);
+  const low = lowestPoints(spec);
+  const widestHub = p.wheelDiameter - 2 * LEAST_ABOVE_FLOOR;
+  need(p.hubDiameter <= widestHub + EPS, "hubDiameter", `The hub is too large for the wheel: it would touch the track. It can be at most ${n(widestHub)} mm.`);
   need(2 * p.wheelEdgeRadius <= p.wheelWidth - 0.5 + EPS, "wheelEdgeRadius", "The rounded edges leave no flat tread.");
   const spokedHub = p.wheelDiameter - 2 * Math.max(1.8, p.wheelEdgeRadius + 0.6) - 4;
   need(o.wheelStyle !== "spoked" || p.hubDiameter <= spokedHub + EPS, "hubDiameter", `The spokes are too short. With spoked wheels the hub can be at most ${n(spokedHub)} mm.`);
@@ -254,8 +311,9 @@ function geometryIssues(spec: TrainSpec, type: Archetype): SpecIssue[] {
     const highest = p.deckHeight - housingR - 0.3;
     need(p.couplerHeight <= highest + EPS, "couplerHeight", `The coupler reaches above the deck. The magnet centre can be at most ${n(highest)} mm high.`);
     need(housingR <= p.chassisWidth / 2 - 0.3 + EPS, "chassisWidth", `The couplers are wider than the undercarriage and would rub on the wheels. It must be at least ${n(2 * housingR + 0.6)} mm wide.`);
-    need(p.couplerHeight - housingR >= p.underbodyHeight - 2 - EPS, "couplerHeight", `The coupler hangs too low. The magnet centre must be at least ${n(p.underbodyHeight - 2 + housingR)} mm high.`);
-const slot = Math.max(p.magnetThickness + PLUG_SLOT.play, PLUG_SLOT.least + 2 * p.printClearance);
+    const lift = Math.max(LEAST_ABOVE_FLOOR - low.coupler!, p.underbodyHeight - 2 - (p.couplerHeight - housingR));
+    need(lift <= EPS, "couplerHeight", `The coupler hangs too low and would touch the track. The magnet centre must be at least ${n(p.couplerHeight + lift)} mm high.`);
+    const slot = Math.max(p.magnetThickness + PLUG_SLOT.play, PLUG_SLOT.least + 2 * p.printClearance);
     const least = o.coupler === "magnet-press" ? MAGNET_COVER + p.magnetThickness + slot - PLUG_REACH : p.magnetThickness + MIN_WALL;
     need(p.couplerProtrusion >= least - EPS, "couplerProtrusion", `The coupler is too short to hold the magnet. It must stand out at least ${n(least)} mm.`);
     // The head of an M3 countersunk screw sits inside the magnet.

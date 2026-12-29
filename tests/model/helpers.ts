@@ -105,6 +105,8 @@ export interface MeshReport {
   minZ: number;
   /** Area lying on Z = 0. */
   bedArea: number;
+  /** Separate lumps of material. A closed body can still be several of them. */
+  pieces: number;
 }
 
 /** Reads a binary STL and checks that it is closed and consistently oriented. */
@@ -112,6 +114,7 @@ export function checkStl(data: Buffer): MeshReport {
   const triangles = data.readUInt32LE(80);
   const ids = new Map<string, number>();
   const edges = new Map<string, number>();
+  const shares: [corner: number, volume: number][] = [];
   let [volume, minZ, bedArea] = [0, Infinity, 0];
   for (let t = 0; t < triangles; t++) {
     const at = 84 + t * 50 + 12;
@@ -122,16 +125,31 @@ export function checkStl(data: Buffer): MeshReport {
       return ids.get(key) ?? (ids.set(key, ids.size), ids.size - 1);
     }) as [number, number, number];
     for (const [from, to] of [[ia, ib], [ib, ic], [ic, ia]] as const) edges.set(`${from},${to}`, (edges.get(`${from},${to}`) ?? 0) + 1);
-    volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+    const share = (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+    volume += share;
+    shares.push([ia, share]);
     minZ = Math.min(minZ, a[2], b[2], c[2]);
     if (Math.max(Math.abs(a[2]), Math.abs(b[2]), Math.abs(c[2])) < 1e-3) bedArea += Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2;
   }
+  // Join the corners of every triangle, then add up each connected surface. Cavities have a negative volume.
+  const root = Array.from({ length: ids.size }, (_, i) => i);
+  const find = (i: number): number => {
+    while (root[i] !== i) i = root[i] = root[root[i]!]!;
+    return i;
+  };
+  for (const edge of edges.keys()) {
+    const [from, to] = edge.split(",").map(Number) as [number, number];
+    root[find(from)] = find(to);
+  }
+  const volumes = new Map<number, number>();
+  for (const [corner, part] of shares) volumes.set(find(corner), (volumes.get(find(corner)) ?? 0) + part);
+  const pieces = [...volumes.values()].filter((v) => v > 0).length;
   let badEdges = 0;
   for (const [edge, count] of edges) {
     const [from, to] = edge.split(",");
     if (from === to || count !== 1 || edges.get(`${to},${from}`) !== 1) badEdges++;
   }
-  return { triangles, badEdges, volume, minZ, bedArea };
+  return { triangles, badEdges, volume, minZ, bedArea, pieces };
 }
 
 /** Area above the bed that faces down flatter than 45 degrees, for a part in its printing position. */
@@ -148,6 +166,37 @@ export function steepOverhang(data: Buffer): number {
 }
 
 type Point = [number, number, number];
+
+/** Parts whose acute edges lie against a neighbour, where nobody can touch them: flush in the nose, or on the deck. */
+const HIDDEN_EDGES = /windscreen|band/i;
+
+/** Outer edges sharper than `limit` degrees, longest first. Short bits below 3 mm in all do not count. */
+export function sharpEdges(data: Buffer, limit = 50): { angle: number; length: number; at: Point }[] {
+  const sides = new Map<string, { n: Point; mid: Point; a: Point; b: Point }>();
+  const found: { angle: number; length: number; at: Point }[] = [];
+  for (let t = 0; t < data.readUInt32LE(80); t++) {
+    const c = [0, 1, 2].map((i) => [0, 4, 8].map((o) => data.readFloatLE(84 + t * 50 + 12 + i * 12 + o)) as Point) as [Point, Point, Point];
+    const [u, v] = [c[1], c[2]].map((q) => q.map((e, k) => e - c[0][k]!) as Point) as [Point, Point];
+    const n: Point = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const size = Math.hypot(...n);
+    if (size < 1e-6) continue;
+    const unit = n.map((e) => e / size) as Point;
+    const mid = [0, 1, 2].map((k) => (c[0][k]! + c[1][k]! + c[2][k]!) / 3) as Point;
+    for (let i = 0; i < 3; i++) {
+      const [a, b] = [c[i]!, c[(i + 1) % 3]!];
+      const other = sides.get(`${b.join()}|${a.join()}`);
+      if (!other) {
+        sides.set(`${a.join()}|${b.join()}`, { n: unit, mid, a, b });
+        continue;
+      }
+      // Convex where the neighbour falls away behind this face
+      if (unit.reduce((sum, e, k) => sum + e * (other.mid[k]! - a[k]!), 0) > -1e-6) continue;
+      const angle = 180 - (Math.acos(Math.max(-1, Math.min(1, unit.reduce((sum, e, k) => sum + e * other.n[k]!, 0)))) * 180) / Math.PI;
+      if (angle < limit) found.push({ angle, length: Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), at: a });
+    }
+  }
+  return found.reduce((sum, e) => sum + e.length, 0) >= 3 ? found.sort((a, b) => b.length - a.length) : [];
+}
 
 /** Least wall across the layers of a print: the app's own MIN_WALL, less the error of a mesh. A nozzle of 0.4 mm needs that. */
 const LEAST_WALL = 1.17;
@@ -229,6 +278,25 @@ export function tooThin(data: Buffer, patch = 3): { thickness: number; area: num
   return area >= patch ? { thickness, area, at } : null;
 }
 
+/** Thickness of each piece of material that a line through a mesh passes. */
+export function slabs(data: Buffer, from: Point, way: Point): number[] {
+  const hits: number[] = [];
+  for (let t = 0; t < data.readUInt32LE(80); t++) {
+    const [a, b, c] = [0, 1, 2].map((i) => [0, 4, 8].map((o) => data.readFloatLE(84 + t * 50 + 12 + i * 12 + o)) as Point) as [Point, Point, Point];
+    const [u, v, s] = [b, c, from].map((q) => q.map((e, k) => e - a[k]!) as Point) as [Point, Point, Point];
+    const cross = (p: Point, q: Point): Point => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+    const dot = (p: Point, q: Point) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+    const h = cross(way, v);
+    const det = dot(u, h);
+    if (Math.abs(det) < 1e-12) continue;
+    const [x, q] = [dot(s, h) / det, cross(s, u)];
+    const y = dot(way, q) / det;
+    if (x >= 0 && y >= 0 && x + y <= 1) hits.push(dot(v, q) / det);
+  }
+  const sorted = hits.sort((a, b) => a - b).filter((d, i, all) => i === 0 || d - all[i - 1]! > 1e-5);
+  return Array.from({ length: Math.floor(sorted.length / 2) }, (_, i) => sorted[2 * i + 1]! - sorted[2 * i]!);
+}
+
 // ---------------------------------------------------------------- the checks
 
 const near = (a: number, b: number, tolerance = 0.02): boolean => Math.abs(a - b) <= tolerance;
@@ -297,6 +365,9 @@ export async function check(spec: TrainSpec, o: { save?: string; walls?: boolean
       const mesh = checkStl(await readFile(stl(i)));
       const solid = bodies.find((b) => b.name === part.body);
       expect(mesh.triangles > 0 && mesh.badEdges === 0, `${part.body}: the STL has ${mesh.badEdges} bad edges in ${mesh.triangles} triangles`);
+      expect(mesh.pieces === 1, `${part.body} falls into ${mesh.pieces} pieces`);
+      const sharp = o.walls && part.role !== "cargo" && !HIDDEN_EDGES.test(part.body) ? sharpEdges(await readFile(stl(i))) : [];
+      if (sharp.length) problems.push(`${part.body}: an edge of ${show(sharp[0]!.angle)} degrees, ${show(sharp[0]!.length)} mm long, at ${sharp[0]!.at.map((v) => v.toFixed(1)).join(", ")} on the bed`);
       expect(solid !== undefined && near(mesh.volume / solid.volume, 1, 0.02), `${part.body}: the STL holds ${show(mesh.volume)} mm3, the solid ${show(solid?.volume ?? 0)}`);
       // Where a smooth skin was cut, its edge follows the cut to within a few thousandths of a millimetre.
       expect(near(mesh.minZ, 0, 0.005), `${part.body}: reaches ${mesh.minZ} mm below the bed`);

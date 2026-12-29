@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { buildCommands, type BuildPlan, type PartInfo, type Vec3 } from "../model/index.ts";
+import { buildCommands, buildFile, type BuildPlan, type PartInfo, type Vec3 } from "../model/index.ts";
 import { build, findCli, MEASURE, readMeasure, rebuild, type BodyMeasure } from "../model/solidcraft.ts";
 import type { Command } from "../model/types.ts";
 import type { TrainSpec } from "../shared/spec.ts";
@@ -40,6 +40,8 @@ export interface Design {
   bodies: BodyMeasure[];
   /** Bodies that fit the small-parts cylinder of the toy safety rules. */
   small: string[];
+  /** Set when the build needed the plan's nudge, see `RunResult`. */
+  nudged?: number;
 }
 
 /** The result of one script: some of the bodies. */
@@ -180,26 +182,29 @@ export class BuildService {
   }
 
   async #make(spec: TrainSpec, plan: BuildPlan, detail: Detail, folder: string, signal: AbortSignal): Promise<void> {
-    const finish = async (pieces: Piece[]) => {
+    const finish = async (pieces: Piece[], nudged?: number) => {
       const order = plan.parts.flatMap((p) => p.bodies);
       const edges = Object.assign({}, ...pieces.map((p) => p.edges)) as Record<string, number[][]>;
       for (const body of order) if (!edges[body]) throw new Error(`the model lacks the body "${body}"`);
       const parts = partResults(plan, pieces.flatMap((p) => p.bodies));
       await writeFile(join(folder, "model.glb"), mergeGlb(pieces.map((p) => p.glb), order));
       await writeFile(join(folder, "edges.json"), JSON.stringify({ bodies: edges }));
-      await writeFile(join(folder, "result.json"), JSON.stringify({ parts, warnings: parts.filter((p) => !p.closed).map((p) => `${p.label} is not a closed solid and cannot be made.`) }));
+      await writeFile(join(folder, "result.json"), JSON.stringify({ parts, warnings: [
+        ...parts.filter((p) => !p.closed).map((p) => `${p.label} is not a closed solid and cannot be made.`),
+        ...(nudged ? [nudgeWarning(nudged)] : []),
+      ] }));
     };
     const path = join(folder, "whole.glb");
     const glb = exportGlb(path, detail);
-    const whole = async (bodies: BodyMeasure[]) => {
+    const whole = async (bodies: BodyMeasure[], nudged?: number) => {
       const file = await readFile(path);
       await rm(path);
-      await finish([{ glb: file, edges: edgesOf(file), bodies }]);
+      await finish([{ glb: file, edges: edgesOf(file), bodies }], nudged);
     };
     if (detail === "fine") {
       const design = await this.design(spec, signal);
       await rebuild(design.sc, {}, { after: [glb], signal });
-      return whole(design.bodies);
+      return whole(design.bodies, design.nudged);
     }
     if (this.#options.warm !== false)
       try {
@@ -211,8 +216,8 @@ export class BuildService {
         if (signal.aborted) throw e;
         console.warn(`Warm build failed, building from scratch: ${(e as Error).message.slice(0, 300)}`);
       }
-    const { results } = await build(plan, { after: [glb, MEASURE], signal });
-    await whole(readMeasure(results[1]));
+    const { results, nudged } = await build(plan, { after: [glb, MEASURE], signal });
+    await whole(readMeasure(results[1]), nudged);
   }
 
   /** Runs one script of a split vehicle, or remembers its result. */
@@ -243,24 +248,27 @@ export class BuildService {
   /** A .sc built from scratch with every feature checked. All exports start from it. */
   async design(spec: TrainSpec, signal?: AbortSignal): Promise<Design> {
     const plan = buildCommands(spec);
-    const id = await this.#id(plan, "design");
+    const id = await this.#id(plan, "design with ranges");
     let folder = await this.#designs.find(id);
     if (!folder) {
       this.#admit();
       folder = await this.#designing.run(id, signal, (s) => this.#designs.add(id, async (target) => {
         const mesh = join(target, "mesh.glb");
-        const { results } = await build(plan, { save: join(target, "design.sc"), after: [MEASURE, exportGlb(mesh, "draft")], signal: s });
+        const { results, nudged } = await build(buildFile(spec), { save: join(target, "design.sc"), after: [MEASURE, exportGlb(mesh, "draft")], signal: s });
         const bodies = readMeasure(results[0]);
         const open = bodies.filter((b) => !b.closed);
         if (open.length) throw new ApiError(500, "build-failed", `SolidCraft made an open shape: ${open.map((b) => b.name).join(", ")}. Change the last value you edited.`);
         const small = readGlb(await readFile(mesh)).filter(fitsSmallPartsCylinder).map((m) => m.name);
         await rm(mesh);
-        await writeFile(join(target, "bodies.json"), JSON.stringify({ bodies, small }));
+        await writeFile(join(target, "bodies.json"), JSON.stringify({ bodies, small, ...(nudged ? { nudged } : {}) }));
       }));
     }
-    return { spec, plan, sc: join(folder, "design.sc"), ...(JSON.parse(await readFile(join(folder, "bodies.json"), "utf8")) as Pick<Design, "bodies" | "small">) };
+    return { spec, plan, sc: join(folder, "design.sc"), ...(JSON.parse(await readFile(join(folder, "bodies.json"), "utf8")) as Pick<Design, "bodies" | "small" | "nudged">) };
   }
 }
+
+/** The lumps of a load had to be made a little smaller, because the geometry kernel stumbled on a chance coincidence. */
+export const nudgeWarning = (factor: number): string => `The lumps of the load were made ${Math.round((1 - factor) * 1000) / 10} % smaller than planned, because SolidCraft could not join them otherwise. Nothing else changed.`;
 
 function partResults(plan: BuildPlan, bodies: BodyMeasure[]): PartResult[] {
   return plan.parts.map((part) => {
