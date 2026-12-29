@@ -8,11 +8,11 @@ import { readGlb } from "../glb.ts";
 import { zip, type ZipEntry } from "../zip.ts";
 import { BLUE, GREY, readDxf, RED, writeDxf, writeSvg, type Layer, type P2 } from "./drawing.ts";
 import { hardware, header, safety, text } from "./notes.ts";
-import { FINE, outline, shadow, wide } from "./outline.ts";
+import { cuttable, FINE, outline, shadow } from "./outline.ts";
 import { breathe, cancel, made, mm, withFolder, type Exporter } from "./types.ts";
 
 /** Narrower openings are left out: they are gaps between parts seen edge-on, and no cutter makes them. */
-const LEAST_OPENING = 1;
+const LEAST_OPENING = 0.5;
 
 interface View {
   name: "side" | "top" | "front";
@@ -69,8 +69,8 @@ export const cncProfiles: Exporter = {
         await breathe();
       }
       for (const [i, subject] of subjects.entries()) {
-        const { outer, holes } = outline(subject.bodies.map((b) => shadows.get(b)!));
-        const layers: Layer[] = [{ name: "OUTLINE", color: RED, paths: outer }, { name: "HOLES", color: BLUE, paths: wide(holes, LEAST_OPENING) }];
+        const { outer, holes } = cuttable(outline(subject.bodies.map((b) => shadows.get(b)!)), LEAST_OPENING);
+        const layers: Layer[] = [{ name: "OUTLINE", color: RED, paths: outer }, { name: "HOLES", color: BLUE, paths: holes }];
         if (options["edges"]) layers.push({ name: "EDGES", color: GREY, paths: readDxf(await readFile(file(i, view), "utf8")).map((e) => e.path) });
         const name = `${subject.name}/${subject.name}-${view.name}`;
         files.push({ name: `${name}.dxf`, data: writeDxf(layers) }, { name: `${name}.svg`, data: writeSvg(layers, `${subject.label}, ${view.name}`) });

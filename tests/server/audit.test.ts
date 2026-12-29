@@ -148,10 +148,14 @@ test("11. STEP names every part as a product of its own", async () => {
 });
 
 test("12. no opening that a cutter cannot make", async () => {
-  await Promise.all(["steam-fern", "tram-old-town", "electric-alpine"].map(async (id) => {
-    const files = unzip((await run(service, specFromPreset(id), "cnc-profiles", { edges: false })).data);
-    expect(files["README.txt"]!.toString()).toMatch(/narrower than 1 mm are left out/);
-    for (const [name, data] of Object.entries(files)) if (name.endsWith(".dxf")) for (const l of readDrawing(data).loops) if (l.layer === "HOLES") expect(Math.abs(l.area), `${id} ${name}`).toBeGreaterThan(0.75);
+  const pinned = spec("coach", { options: { coupler: "magnet-press" } });
+  await Promise.all([...["steam-fern", "tram-old-town", "electric-alpine"].map((id): [string, TrainSpec] => [id, specFromPreset(id)]), ["pinned plug", pinned] as [string, TrainSpec]].map(async ([id, vehicle]) => {
+    const files = unzip((await run(service, vehicle, "cnc-profiles", { edges: false })).data);
+    // A pin in its hole leaves a gap of 0.1 mm: neither the hole nor the pin is a contour of the whole vehicle.
+    const whole = readDrawing(files["whole-vehicle/whole-vehicle-side.dxf"]!);
+    expect(whole.circles.filter((c) => c.r < 1.2 && c.layer === "OUTLINE"), id).toEqual([]);
+    expect(files["README.txt"]!.toString()).toMatch(/narrower than 0.5 mm are left out/);
+    for (const [name, data] of Object.entries(files)) if (name.endsWith(".dxf")) for (const l of readDrawing(data).loops) if (l.layer === "HOLES") expect(Math.abs(l.area), `${id} ${name}`).toBeGreaterThan(0.3);
   }));
 });
 

@@ -64,9 +64,20 @@ export const fineMeshes = (design: Design, signal: AbortSignal | undefined, chor
   return new Map(readGlb(await readFile(path)).map((m) => [m.name, m]));
 });
 
-/** Openings that no cutter fits into, here narrower than `width`, are not worth a contour. */
-export function wide(holes: Path[], width: number): Path[] {
-  return holes.filter((hole) => inflatePathsD([flatten(hole, 0.01).map(([x, y]) => ({ x, y })).reverse()], -width / 2, JoinType.Miter, EndType.Polygon, 2, 6).length > 0);
+/** Leaves out openings narrower than `width`, which no cutter makes, and the islands in them. */
+export function cuttable({ outer, holes }: { outer: Path[]; holes: Path[] }, width: number): { outer: Path[]; holes: Path[] } {
+  const wide = (hole: Path) => inflatePathsD([flatten(hole, 0.01).map(([x, y]) => ({ x, y })).reverse()], -width / 2, JoinType.Miter, EndType.Polygon, 2, 6).length > 0;
+  const ringWide = (hole: Path): boolean => {
+    // The width that counts is that of the gap around an island, such as a pin in its hole.
+    const polygon = flatten(hole, 0.01);
+    const islands = outer.filter((o) => inside(along(o.segments[0]!, 0.5), polygon)).map((o) => flatten(o, 0.01));
+    if (!islands.length) return wide(hole);
+    const gap = booleanOpD(ClipType.Difference, [polygon.map(([x, y]) => ({ x, y }))], islands.map((i) => i.map(([x, y]) => ({ x, y }))), FillRule.NonZero, 6);
+    return inflatePathsD(gap, -width / 2, JoinType.Miter, EndType.Polygon, 2, 6).length > 0;
+  };
+  const kept = holes.filter(ringWide);
+  const closed = holes.filter((h) => !kept.includes(h)).map((h) => flatten(h, 0.01));
+  return { outer: outer.filter((o) => !closed.some((h) => inside(along(o.segments[0]!, 0.5), h))), holes: kept };
 }
 
 /** What one body covers, seen square to the drawing axes. */
