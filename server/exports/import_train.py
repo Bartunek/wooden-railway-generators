@@ -375,7 +375,7 @@ def safe_name(text):
 def export_parts(folder, lay_flat=True, only_selected=False):
     """Writes one STL in mm for each part you make, with all visible modifiers applied.
 
-    Returns (file paths, labels of parts whose touching surfaces were separated, labels of parts that are still not closed).
+    Returns (file paths, labels of parts whose mesh was repaired, labels of parts that are still not closed).
     """
     os.makedirs(folder, exist_ok=True)
     graph = bpy.context.evaluated_depsgraph_get()
@@ -403,11 +403,12 @@ def export_parts(folder, lay_flat=True, only_selected=False):
         flipped = matrix.determinant() < 0
         faces = [tuple(t.vertices) if not flipped else tuple(reversed(t.vertices)) for t in mesh.loop_triangles]
         evaluated.to_mesh_clear()
+        before = len(faces)
         points, faces, split, wrong = split_touching(points, faces)
         label = obj.get("train_label", obj.name)
         if wrong:
             broken.append(label)
-        elif split:
+        elif split or len(faces) != before:
             repaired.append(label)
         triangles = [(points[a], points[b], points[c]) for a, b, c in faces]
         name = f"{safe_name(obj.get('train_label', obj.name))}-x{obj.get('train_quantity', 1)}"
@@ -435,7 +436,7 @@ class TRAIN_OT_export_stl(bpy.types.Operator):
         paths, repaired, broken = export_parts(bpy.path.abspath(self.directory), self.lay_flat, self.only_selected)
         message = f"{len(paths)} STL files written to {self.directory}"
         if repaired:
-            message += f". Surfaces that touched themselves were separated by 0.01 mm in: {', '.join(repaired)}"
+            message += f". Repaired (slivers removed, touching surfaces separated by 0.01 mm): {', '.join(repaired)}"
         if broken:
             message += f". NOT PRINTABLE AS THEY ARE, the surface has holes or crosses itself: {', '.join(broken)}. Repair them, or undo the last changes"
         self.report({"INFO"} if paths and not broken else {"WARNING"}, message)
