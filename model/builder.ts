@@ -63,6 +63,7 @@ export class Builder {
   /** Middle of the first dowel's underside. */
   dowelFoot: Expr3 | undefined;
   readonly #overlaps: IntendedOverlap[] = [];
+  #nudge: BuildPlan["nudge"];
   readonly #colors: Record<string, string>;
   readonly #slots: ColorSlot[];
 
@@ -270,6 +271,11 @@ export class Builder {
     this.#overlaps.push({ a, b, reason });
   }
 
+  /** Lets `build` retry with `param` made slightly smaller when `feature` fails. Nothing worked out in TypeScript may depend on it. */
+  nudgeable(feature: string, param: string): void {
+    this.#nudge = { feature, param };
+  }
+
   finish(): BuildPlan {
     const parts = [...this.#parts.values()];
     const declared = new Set(parts.flatMap((p) => p.bodies));
@@ -280,7 +286,7 @@ export class Builder {
       // A copy has the same zones as the first one, which speaks for all.
       else if (!declared.has(body)) throw new Error(`Zone on the unknown part "${body}"`);
     }
-    return { commands: this.#commands, params: this.#params, parts, intendedOverlaps: this.#overlaps, structureKey: structureKey(this.#commands, this.#params) };
+    return { commands: this.#commands, params: this.#params, parts, intendedOverlaps: this.#overlaps, structureKey: structureKey(this.#commands, this.#params), ...(this.#nudge ? { nudge: this.#nudge } : {}) };
   }
 }
 

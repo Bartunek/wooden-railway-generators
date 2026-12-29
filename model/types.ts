@@ -88,4 +88,6 @@ export interface BuildPlan {
    * With different keys, build from scratch. Colours are part of the key, because they are stored in the .sc.
    */
   structureKey: string;
+  /** Where chance can defeat the geometry kernel: if `feature` fails, `build` tries again with `param` made slightly smaller. */
+  nudge?: { feature: string; param: string };
 }

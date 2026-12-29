@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ALL_PRESETS } from "../../shared/catalog.ts";
 import { specFromPreset } from "../../shared/spec.ts";
 import { buildCommands, isModelled } from "../../model/index.ts";
-import { build, measure, rebuild, SolidCraftError } from "../../model/solidcraft.ts";
+import { build, MEASURE, measure, readMeasure, rebuild, SolidCraftError } from "../../model/solidcraft.ts";
 import { check } from "./helpers.ts";
 
 let folder: string;
@@ -39,6 +39,17 @@ describe("the runner", () => {
     const error = await build({ ...plan, commands }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(SolidCraftError);
     expect(error).toMatchObject({ kind: "step", step: { index: plan.commands.length, command: "solid.fillet", feature: "Impossible" } });
+  });
+  it("tries again with a slightly smaller size where the plan allows it", async () => {
+    // A round of 10.05 mm does not fit on a cube of 10 mm; one of 9.9 mm does.
+    const commands = [
+      { command: "parameters.add", params: { name: "size", expression: "10.05 mm", unit: "mm" } },
+      { command: "solid.box", params: { name: "Cube", body_name: "Cube", length: 10, width: 10, height: 10 } },
+      { command: "solid.fillet", params: { name: "Round", body: "Cube", radius: "size", edges: [[0, 0, 5]] } },
+    ];
+    await expect(build({ ...plan, commands })).rejects.toMatchObject({ kind: "step", step: { feature: "Round" } });
+    const { results } = await build({ ...plan, commands, nudge: { feature: "Round", param: "size" } }, { after: [MEASURE] });
+    expect(readMeasure(results[0])[0]!.volume).toBeCloseTo(1000 - (1 - Math.PI / 4) * (0.985 * 10.05) ** 2 * 10, 1);
   });
   it("stops after its time limit, and when cancelled", async () => {
     await expect(build(plan, { timeoutMs: 100 })).rejects.toMatchObject({ kind: "timeout" });

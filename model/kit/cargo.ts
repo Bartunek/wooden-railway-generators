@@ -57,7 +57,7 @@ export function heap(b: Builder, body: string, h: Heap): void {
 }
 
 function lumpSize(b: Builder, h: Heap): number {
-  b.derive("lumpSize", `min(${h.kind === "coal" ? "2.8 mm, 0.19" : "2.5 mm, 0.17"} * min(heapLong, heapWide), 0.5 * (${h.edge} - (${h.floor})), 0.27 * (${h.top} - (${h.floor})))`, "Size of a lump");
+  b.derive("lumpSize", `min(${h.kind === "coal" ? "2.8 mm, 0.19" : "2.7 mm, 0.18"} * min(heapLong, heapWide), 0.5 * (${h.edge} - (${h.floor})), 0.27 * (${h.top} - (${h.floor})))`, "Size of a lump");
   return b.v("lumpSize");
 }
 
@@ -88,9 +88,9 @@ const STONES: Lump[] = [
 function lumps(b: Builder, body: string, h: Heap): void {
   const coal = h.kind === "coal";
   const kinds = (coal ? COAL : STONES).map((lump) => ({ lump, ...extent(lump), first: undefined as { name: string; at: Expr3 } | undefined }));
-  const spacing = coal ? 2.3 : 1.75;
+  const spacing = coal ? 2.3 : 1.85;
   const across = (half: string, most: number) => Math.max(3, Math.min(most, Math.round((2 * b.v(half)) / (spacing * b.v("lumpSize")))));
-  const [nx, ny] = [across("heapLong", coal ? 9 : 13), across("heapWide", coal ? 5 : 7)];
+  const [nx, ny] = [across("heapLong", coal ? 9 : 12), across("heapWide", coal ? 5 : 6)];
   const random = scatter(17);
   const names: string[] = [];
   for (let i = 0; i < nx; i++)
@@ -115,6 +115,8 @@ function lumps(b: Builder, body: string, h: Heap): void {
     }
   // All at once: joining one by one takes many times longer.
   b.combine("Lumps joined", "join", body, names);
+  // Now and then two corners of different lumps fall within a hair of each other, which the kernel refuses.
+  b.nudgeable("Lumps joined", "lumpSize");
 }
 
 function makeLump(b: Builder, name: string, lump: Lump, at: Expr3): void {

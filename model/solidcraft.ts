@@ -156,9 +156,23 @@ async function explain(job: Job, report: string, stderr: string, fallback: strin
 
 // ---------------------------------------------------------------- public functions
 
+/** How much smaller the nudged parameter gets at each new attempt. */
+const NUDGES = [1, 0.985, 0.96];
+
 /** Builds a plan from scratch. */
-export const build = (plan: BuildPlan, options: RunOptions = {}): Promise<RunResult> =>
-  run({ ...options, commands: [...plan.commands, ...(options.after ?? [])], skip: plan.commands.length });
+export async function build(plan: BuildPlan, options: RunOptions = {}): Promise<RunResult> {
+  const { nudge } = plan;
+  for (let attempt = 0; ; attempt++) {
+    const commands = attempt === 0 ? plan.commands : plan.commands.map((c): Command =>
+      c.command === "parameters.add" && c.params["name"] === nudge?.param ? { ...c, params: { ...c.params, expression: `${NUDGES[attempt]} * (${String(c.params["expression"])})` } } : c);
+    try {
+      return await run({ ...options, commands: [...commands, ...(options.after ?? [])], skip: commands.length });
+    } catch (error) {
+      const again = nudge && attempt + 1 < NUDGES.length && error instanceof SolidCraftError && error.step?.feature === nudge.feature;
+      if (!again) throw error;
+    }
+  }
+}
 
 /**
  * Opens a saved .sc with other parameter values and exports it. The file itself is not changed. Much faster than `build`,
