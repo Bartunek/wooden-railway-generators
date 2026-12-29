@@ -71,3 +71,17 @@ A train can be composed of several vehicles, coupled, on track; the composition 
 
 ## Decisions taken without asking (easy to change)
 Local-only git repository in this folder; React; SolidCraft CLI as engine; own shapes, no BRIO branding; English UI.
+
+## Known limits
+**Couplers touch at the foot of ramps.** By calculation, on a ramp whose hollow has the 198 mm radius from the research, the
+couplers of an ordinary vehicle (90 mm overall, wheelbase 34, magnet centre 13) reach about 0.6 mm into the track top; BRIO's
+loco 33595 clears it by 0.14 by the same formula, because of its wheelbase of 51. Shape alone cannot solve it: even the
+magnet's own lower edge has only 0.56 mm of room, and it needs a 1.2 mm wall and its pocket gap below it. The lower front edge
+is therefore rounded as far as the wall allows (0.9 mm; -0.69 became about -0.6), the defaults stay, and the hint says so.
+Decided against, for now:
+- magnet centre 14 instead of 13 (would clear by 0.3): trades coupling on an uncertain number that the owner can measure;
+- wheelbase 51 (0.3): binds in curves, and curves are on every layout;
+- protrusion 6 (0.2): 36 mm wide bodies meet on the small curve.
+The touch is far below the 3 mm groove depth, so the wheels stay guided. If a measured wagon gives another magnet height, only
+that value changes: `undersideProfile` in shared/spec.ts and the hint follow. `flat-long-pipes` is a display piece for flat
+layouts.

@@ -6,13 +6,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ArchetypeId } from "../../../shared/catalog.ts";
+import { CATALOG, type ArchetypeId } from "../../../shared/catalog.ts";
 import { createSpec } from "../../../shared/spec.ts";
-import { buildCommands } from "../../../model/index.ts";
+import { buildCommands, buildFile, fileRange } from "../../../model/index.ts";
 import { build, measure, setConcurrency } from "../../../model/solidcraft.ts";
-import { check, extremes, randomSpec, seeded, type Case } from "../helpers.ts";
+import { check, extremes, hardSpecs, randomSpec, seeded, type Case } from "../helpers.ts";
 
 const RANDOM = Number(process.env["RANDOM_SPECS"] ?? 40);
+/** Vehicles in the regions where shapes have broken before. */
+const HARD_SPECS = Number(process.env["HARD_SPECS"] ?? 24);
 
 /** SolidCraft processes per file. Files that run at once are limited in vitest.config.ts. */
 setConcurrency(Number(process.env["SWEEP_JOBS"] ?? 3));
@@ -28,6 +30,8 @@ export function sweep(id: ArchetypeId): void {
     const { cases, unreachable } = extremes(id);
     const random = seeded(20261229);
     const randoms = Array.from({ length: RANDOM }, (_, i): Case => ({ name: `random ${i + 1}`, spec: randomSpec(id, random) }));
+
+    const hard = hardSpecs(id, seeded(20261230), HARD_SPECS).map((spec, i): Case => ({ name: `hard ${i + 1}`, spec }));
 
     it("can reach both ends of every slider", () => expect(unreachable).toEqual([]));
 
@@ -45,8 +49,20 @@ export function sweep(id: ArchetypeId): void {
     const base = createSpec(id);
     const baseKey = buildCommands(base).structureKey;
 
+    // Every end of every range that the comments in a saved file promise.
+    const file = buildFile(base);
+    describe.concurrent("the saved file takes", () => {
+      it.each(CATALOG[id].params.map((def) => ({ key: def.key, range: fileRange(base, baseKey, def) })))("$key from $range", async ({ key, range }) => {
+        for (const value of new Set(range)) {
+          const bodies = await measure(await design(base), { params: { ...file.params, [key]: value } });
+          expect(bodies.filter((b) => !b.closed || !(b.volume > 0)).map((b) => b.name), `${key} = ${value}`).toEqual([]);
+          expect(bodies.length).toBe(file.parts.flatMap((p) => p.bodies).length);
+        }
+      });
+    });
+
     describe.concurrent("builds", () => {
-      it.each([...cases, ...randoms])("$name", async ({ spec }) => {
+      it.each([...cases, ...randoms, ...hard])("$name", async ({ spec }) => {
         const { problems, bodies, plan } = await check(spec).catch((error: Error) => {
           throw new Error(`${error.message}\n${JSON.stringify({ ...spec, colors: undefined })}`);
         });

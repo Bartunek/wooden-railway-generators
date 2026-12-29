@@ -679,7 +679,7 @@ const list: Archetype[] = [
     label: "Tank wagon", kind: "wagon",
     description: "Round tank with a filler dome, resting on saddles.",
     defaults: { ...WAGON, height: 49 },
-    least: { height: 32 },
+    least: { height: 34 },
     params: {
       tankDiameter: mm("Tank diameter", "Tank", [14, 26, 36], "Diameter of the tank."),
       tankLength: mm("Tank length", "Tank", [25, 64, 156], "Length of the tank with its rounded ends."),

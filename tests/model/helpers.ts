@@ -69,6 +69,46 @@ export function randomSpec(archetype: ArchetypeId, random: Random): TrainSpec {
   return spec;
 }
 
+type Narrowed = Record<string, [number, number] | string | number | boolean>;
+const TIGHT_CORNERS: Narrowed = { cornerRadius: [7, 12], windscreenAngle: [76, 86] };
+/** Regions where shapes have broken before, by vehicle type: ranges for parameters and fixed options. */
+const HARD: Partial<Record<ArchetypeId, Narrowed[]>> = {
+  steam: [{ boilerDiameter: [12, 18], domeDiameter: [10, 16], domes: 1 }, { chimneyDiameter: [9, 16] }],
+  shunter: [{ cornerRadius: [7, 12], bonnetAngle: [45, 60] }],
+  diesel: [TIGHT_CORNERS, { noseLength: [0, 3], doubleCab: true }],
+  electric: [{ ...TIGHT_CORNERS, windowHeight: [9, 16] }, { pantographs: 2, pantographState: "folded", bodyLength: [45, 60] }],
+  streamliner: [{ printClearance: [0.5, 0.6] }, { noseLength: [8, 14], tailLength: [0, 6] }],
+  tram: [{ ...TIGHT_CORNERS, windowHeight: [8, 16] }, { pickup: "pole", pickupHeight: [2.5, 4] }],
+  tender: [{ load: "wood", loadHeight: [0, 3], height: [27, 36] }, { load: "coal", loadHeight: [0, 3], height: [27, 36] }],
+  flat: [{ couplerHeight: [9, 11.5], underbodyHeight: [4, 6] }, { load: "pipes", loadHeight: [3, 8] }],
+  gondola: [{ load: "gravel", height: [25, 34], wallAngle: [60, 80] }, { load: "barrels", height: [25, 32], cornerRadius: [6, 12] }],
+  boxcar: [{ couplerWall: [2, 3], underbodyHeight: [5, 8] }, { cornerRadius: [8, 12], edgeRadius: [1, 1.3] }],
+  tanker: [{ tankDiameter: [14, 22], domeDiameter: [10, 18] }, { bands: 3, ladder: true }],
+  hopper: [{ load: "gravel", hopperAngle: [30, 45] }, { rimHeight: [3, 5], wallThickness: [4, 6] }],
+  coach: [{ cornerRadius: [6, 12], doors: true }, { hollow: false, height: [33, 40] }],
+  log: [{ printClearance: [0.35, 0.6] }, { stakeAngle: [75, 82] }],
+};
+
+/** Random vehicles inside the regions of `HARD`. */
+export function hardSpecs(archetype: ArchetypeId, random: Random, count: number): TrainSpec[] {
+  const type = CATALOG[archetype];
+  const regions = HARD[archetype] ?? [];
+  const found: TrainSpec[] = [];
+  for (let i = 0; found.length < count && i < 4 * count; i++) {
+    const region = regions[i % regions.length]!;
+    const spec = randomSpec(archetype, random);
+    const [params, options] = [{ ...spec.params }, { ...spec.options }];
+    for (const [key, want] of Object.entries(region)) {
+      const def = type.params.find((d) => d.key === key);
+      if (def && Array.isArray(want)) params[key] = Number((want[0] + Math.round((random() * (want[1] - want[0])) / def.step) * def.step).toFixed(3));
+      else options[key] = want as string | number | boolean;
+    }
+    const settled = settle({ ...spec, params, options }, Object.keys(region), random);
+    if (settled) found.push(settled);
+  }
+  return found;
+}
+
 export interface Case {
   name: string;
   spec: TrainSpec;
