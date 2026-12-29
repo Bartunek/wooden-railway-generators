@@ -74,6 +74,7 @@ describe.concurrent("no thin walls and no sharp edges", () => {
     ["coach with thin walls", "coach", undefined, { wallThickness: 1.6, printClearance: 0.6 }, {}],
     ["streamliner with a wide clearance", "streamliner", undefined, { printClearance: 0.6 }, {}],
     ["gondola with thin ribbed walls", "gondola", undefined, { wallThickness: 1.6, printClearance: 0.5 }, {}],
+    ["tender with thin walls", "tender", undefined, { wallThickness: 1.6 }, {}],
     ["flat wagon with corners of 12 mm", "flat", undefined, { cornerRadius: 12 }, {}],
     ["tall hopper", "hopper", undefined, { height: 62 }, {}],
     ["streamliner with a long flat nose", "streamliner", undefined, { bodyLength: 110, noseLength: 60, noseAngle: 10, windowHeight: 5 }, {}],

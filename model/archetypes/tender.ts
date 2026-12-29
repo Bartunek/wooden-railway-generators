@@ -65,8 +65,9 @@ function panels(b: Builder): void {
   if (b.v(z[1]) - b.v(z[0]) < 2) return;
   const x = "wallEnd - max(wallCorner, 1 mm) - 1.4 mm";
   const y = "wallSide - max(wallCorner, 1 mm) - 1.4 mm";
+  b.derive("panelDepth", "min(0.6 mm, wallThickness - 1.2 mm)", "Depth of the panels in the walls");
   const r = `min(1.4 mm, 0.3 * ((${z[1]}) - (${z[0]})))`;
-  b.prism("Side panel left", { cut: BODY }, { plane: "XZ", span: ["wallSide - 0.6 mm", "bodyWidth"], ...roundRect([`-(${x})`, x], z, r) });
-  b.prism("Side panel right", { cut: BODY }, { plane: "XZ", span: ["-bodyWidth", "0.6 mm - wallSide"], ...roundRect([`-(${x})`, x], z, r) });
-  if (b.v(y) > 3) b.prism("Rear panel", { cut: BODY }, { plane: "YZ", span: ["-bodyLength", "0.6 mm - wallEnd"], ...roundRect([`-(${y})`, y], z, r) });
+  b.prism("Side panel left", { cut: BODY }, { plane: "XZ", span: ["wallSide - panelDepth", "bodyWidth"], ...roundRect([`-(${x})`, x], z, r) });
+  b.prism("Side panel right", { cut: BODY }, { plane: "XZ", span: ["-bodyWidth", "panelDepth - wallSide"], ...roundRect([`-(${x})`, x], z, r) });
+  if (b.v(y) > 3) b.prism("Rear panel", { cut: BODY }, { plane: "YZ", span: ["-bodyLength", "panelDepth - wallEnd"], ...roundRect([`-(${y})`, y], z, r) });
 }
