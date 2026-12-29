@@ -72,6 +72,12 @@ export function insertVehicle(doc: Doc, at: number, spec: TrainSpec): Doc {
   return withVehicles(doc, doc.train.vehicles.toSpliced(at, 0, spec), doc.ids.toSpliced(at, 0, newId()), at);
 }
 export const duplicateVehicle = (doc: Doc, index: number): Doc => insertVehicle(doc, index + 1, structuredClone(doc.train.vehicles[index]!));
+/** Puts a removed vehicle back, close to where it was. */
+export function restoreVehicle(doc: Doc, at: number, spec: TrainSpec, id: string): Doc {
+  if (isFull(doc)) return doc;
+  const place = Math.min(at, doc.ids.length);
+  return withVehicles(doc, doc.train.vehicles.toSpliced(place, 0, spec), doc.ids.toSpliced(place, 0, id), place);
+}
 export function removeVehicle(doc: Doc, index: number): Doc {
   if (doc.train.vehicles.length === 1) return doc;
   return withVehicles(doc, doc.train.vehicles.toSpliced(index, 1), doc.ids.toSpliced(index, 1), doc.selected > index ? doc.selected - 1 : doc.selected);

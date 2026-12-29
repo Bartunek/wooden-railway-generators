@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import * as app from "../state/app.ts";
 import * as doc from "../state/doc.ts";
-import { check } from "../state/fit.ts";
+import { outOfRange } from "../state/draft.ts";
+import { checkIn } from "../state/fit.ts";
 import { Catalogue } from "./Catalogue.tsx";
 import { Customiser } from "./Customiser.tsx";
 import { ExportDialog, NewDialog, PictureDialog } from "./Dialogs.tsx";
@@ -47,7 +48,8 @@ export function App() {
   const { train, ids, selected } = s.history.present;
   const spec = train.vehicles[selected]!;
   const id = ids[selected]!;
-  const state = check(spec);
+  const state = checkIn(train, selected);
+  const strays = train.vehicles.reduce((n, v) => n + outOfRange(v).length, 0);
   const { status } = s.link;
   const lost = ids.some((v) => app.buildOf(v).error?.kind === "offline");
 
@@ -126,12 +128,25 @@ export function App() {
             <button type="button" className="fix" onClick={() => app.settleConflict("this")}>Keep this one</button>
           </div>
         )}
+        {s.rescued && (
+          <div className="banner" role="alert" data-testid="rescued"><Icon name="warn" size={16} />
+            <span>{s.rescued.read ? "Your saved train was made with another version of this app. It was opened with these changes, and the original is kept:" : "Your saved train could not be read. It is kept in this browser as it is:"} {s.rescued.details.join(" ")}{s.rescued.unsafe && " The browser has no room for a copy, so nothing is saved until you download it."}</span>
+            <button type="button" className="fix" onClick={app.downloadRescued}>Download the original</button>
+            {!s.rescued.unsafe && <button type="button" className="fix" onClick={app.forgetRescued}>Delete the original</button>}
+          </div>
+        )}
+        {strays > 0 && (
+          <div className="banner" role="alert" data-testid="strays"><Icon name="warn" size={16} />
+            <span>{strays === 1 ? "One value of this train is" : `${strays} values of this train are`} outside what can be built now. The train is kept as it is until you decide.</span>
+            <button type="button" className="fix" onClick={app.repairTrain}>{strays === 1 ? "Bring it into range" : "Bring them into range"}</button>
+          </div>
+        )}
         </div>
         <Stage onThumbs={setThumbs} />
         <Strip thumbs={thumbs} />
       </main>
 
-      <aside className="panel" aria-label={`Settings of ${spec.name}`}>
+      <aside className="panel" aria-label={`Settings of ${spec.name || "the vehicle"}`}>
         <Verdict check={state} {...(s.tab === "fit" ? {} : { onOpen: () => app.set({ tab: "fit" }) })} />
         <div className="tabs" role="tablist" onKeyDown={(e) => {
           const i = TABS.findIndex(([k]) => k === s.tab);
@@ -144,7 +159,7 @@ export function App() {
         </div>
         <div id="tab-panel" className="tab-panel" role="tabpanel" aria-labelledby={`tab-${s.tab}`} key={`${id}:${s.tab}`}>
           {s.tab === "shape" && <Customiser spec={spec} id={id} check={state} />}
-          {s.tab === "fit" && <FitPanel spec={spec} train={train} check={state} />}
+          {s.tab === "fit" && <FitPanel spec={spec} train={train} check={state} pictured={model !== null} />}
           {s.tab === "parts" && <PartsPanel model={model} colors={spec.colors} hidden={s.hidden} models={ids.map((v) => app.buildOf(v).model)} />}
         </div>
       </aside>
@@ -152,7 +167,7 @@ export function App() {
       {s.notice && (
         <div className={cx("notice", s.notice.kind)} role={s.notice.kind === "error" ? "alert" : "status"} key={s.notice.id}>
           <div><p>{s.notice.text}</p>{s.notice.details.length > 0 && <ul>{s.notice.details.map((d) => <li key={d}>{d}</li>)}</ul>}</div>
-          {s.notice.undo && <button type="button" className="button" onClick={() => { app.undo(); app.set({ notice: null }); }}>Undo</button>}
+          {s.notice.undo && <button type="button" className="button" onClick={app.undoNotice}>Undo</button>}
           <button type="button" className="icon-button" aria-label="Close message" onClick={() => app.set({ notice: null })}><Icon name="close" /></button>
         </div>
       )}

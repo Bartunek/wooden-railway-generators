@@ -19,8 +19,8 @@ test("only well-sourced sizes are called standard, and only they are green", asy
 
 test("the summary promises no more than the calculation", async ({ page }) => {
   await open(page);
-  await expect(page.locator(".verdict")).toContainText("Should fit bought track");
-  await expect(page.locator(".verdict")).toContainText("by calculation, not tried yet");
+  await expect(page.locator(".verdict")).toContainText("Runs on straight track by calculation");
+  await expect(page.locator(".verdict")).toContainText("to try on your own track");
   await page.getByRole("tab", { name: "Fit" }).click();
   const advice = page.locator(".hints", { hasText: "Advice" }).first();
   await expect(advice).toContainText("may brush the track at the foot of a steep ramp");
@@ -45,7 +45,7 @@ test("a vehicle without a coupler says so, and settings without effect are off",
   await expect(page.locator("#param-spokeCount input")).toBeEnabled();
   await page.locator("#param-coupler select").selectOption("none");
   await expect(page.locator(".verdict")).toContainText("Cannot couple to bought wagons");
-  await expect(page.locator(".verdict")).not.toContainText("Should fit");
+  await expect(page.locator(".verdict")).not.toContainText("Runs on straight");
   for (const key of ["magnetDiameter", "magnetThickness", "couplerHeight", "couplerProtrusion"]) await expect(number(page, key)).toBeDisabled();
   await page.locator("#param-coupler select").selectOption("magnet-screw");
   await expect(number(page, "couplerHeight")).toBeEnabled();

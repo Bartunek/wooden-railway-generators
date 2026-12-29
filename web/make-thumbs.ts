@@ -1,11 +1,12 @@
 /**
  * Draws the catalogue pictures (web/thumbs/<preset>.png) with the app itself: `npm run thumbs`, after a change to the
- * shapes or presets. Needs SolidCraft and `npm run build`.
+ * shapes or presets. It builds the app first. Needs SolidCraft.
  */
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
+import { build } from "vite";
 import { ALL_PRESETS } from "../shared/catalog.ts";
 import { serializeConsist, specFromPreset } from "../shared/spec.ts";
 
@@ -13,11 +14,18 @@ const PORT = 5188;
 const root = join(import.meta.dirname, "..");
 const out = join(import.meta.dirname, "thumbs");
 await mkdir(out, { recursive: true });
+await build({ configFile: join(import.meta.dirname, "vite.config.ts"), logLevel: "warn" });
 const server = spawn(process.execPath, ["server/index.ts"], { cwd: root, env: { ...process.env, PORT: String(PORT), TRAIN_CACHE: join(root, ".cache/thumbs") }, stdio: "inherit" });
 const browser = await chromium.launch({ channel: "chromium", args: ["--enable-gpu", "--ignore-gpu-blocklist", ...(process.platform === "win32" ? ["--use-angle=d3d11"] : [])] });
 try {
   const url = `http://127.0.0.1:${PORT}/`;
-  while (!(await fetch(`${url}api/health`).then((r) => r.ok, () => false))) await new Promise((r) => setTimeout(r, 200));
+  const until = async (what: string, seconds: number, ready: () => Promise<boolean>) => {
+    for (const end = Date.now() + seconds * 1000; !(await ready()); await new Promise((r) => setTimeout(r, 300)))
+      if (Date.now() > end) throw new Error(`Gave up after ${seconds} seconds: ${what}.`);
+  };
+  await until("the local server did not start", 30, () => fetch(`${url}api/health`).then((r) => r.ok, () => false));
+  const health = (await (await fetch(`${url}api/health`)).json()) as { solidcraft: { found: boolean }; message?: string };
+  if (!health.solidcraft.found) throw new Error(health.message ?? "SolidCraft was not found.");
   // A train holds at most 20 vehicles.
   for (let i = 0; i < ALL_PRESETS.length; i += 15) {
     const presets = ALL_PRESETS.slice(i, i + 15).map((p) => p.preset.id);
@@ -25,7 +33,7 @@ try {
     await page.addInitScript((text) => localStorage.setItem("train-generator.train", text), serializeConsist({ version: 1, name: "Pictures", vehicles: presets.map(specFromPreset) }));
     await page.goto(url);
     const images = page.locator(".wagon-button img");
-    while ((await images.count()) < presets.length) await page.waitForTimeout(300);
+    await until("not all vehicles could be drawn", 300, async () => (await images.count()) >= presets.length);
     for (const [k, id] of presets.entries()) {
       const src = (await images.nth(k).getAttribute("src"))!;
       await writeFile(join(out, `${id}.png`), Buffer.from(src.slice(src.indexOf(",") + 1), "base64"));

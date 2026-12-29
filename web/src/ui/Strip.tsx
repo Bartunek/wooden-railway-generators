@@ -1,13 +1,12 @@
 import { useEffect, useRef } from "react";
-import { evaluateConsist } from "../../../shared/hints.ts";
 import { MAX_VEHICLES } from "../../../shared/spec.ts";
 import * as app from "../state/app.ts";
 import * as doc from "../state/doc.ts";
-import { check, showSize, verdictOf } from "../state/fit.ts";
+import { check, checkTrain, showSize, verdictOf } from "../state/fit.ts";
 import { layOut } from "../view/layout.ts";
 import { Glyph } from "./Catalogue.tsx";
 import { Icon } from "./icons.tsx";
-import { cx, SEVERITY, VERDICT } from "./words.ts";
+import { cx, headline, SEVERITY } from "./words.ts";
 
 export function Strip({ thumbs }: { thumbs: Record<string, string> }) {
   const { train, ids, selected } = app.useApp((s) => s.history.present);
@@ -21,21 +20,20 @@ export function Strip({ thumbs }: { thumbs: Record<string, string> }) {
     if (left < list.current!.scrollLeft) list.current!.scrollLeft = left - 20;
     else if (right > list.current!.scrollLeft + list.current!.clientWidth) list.current!.scrollLeft = right - list.current!.clientWidth + 20;
   }, [selected, ids]);
-  const possible = train.vehicles.every((v) => check(v).issues.length === 0);
-  const report = possible ? evaluateConsist(train) : null;
+  const report = checkTrain(train);
   // In a curve the couplers meet at an angle, so the same train covers a different length of track.
   const curved = report && scope === "train" && shape !== "straight" ? layOut(train.vehicles, shape).length : null;
   const move = (to: number) => app.change((d) => doc.moveVehicle(d, d.selected, to));
   const coupling = (i: number) => {
     const hints = report?.hints.filter((h) => h.vehicles[0] === i) ?? [];
     const verdict = verdictOf(hints);
-    return { verdict, title: hints.filter((h) => h.severity === "warn" || h.severity === "bad").map((h) => h.title).join(". ") || "These two couple well" };
+    return { verdict, title: hints.filter((h) => h.severity === "warn" || h.severity === "bad").map((h) => h.title).join(". ") || (hints.find((h) => h.id.startsWith("coupled-magnets"))?.title ?? "Not worked out while a vehicle cannot be built") };
   };
   return (
     <section className="strip" aria-label="Your train">
       <ol ref={list}>
         {train.vehicles.map((v, i) => {
-          const verdict = VERDICT[check(v).verdict];
+          const verdict = headline(check(v));
           const joint = i > 0 ? coupling(i - 1) : null;
           return (
             <li key={ids[i]} className={cx("wagon-item", i === selected && "on")}>
@@ -63,7 +61,7 @@ export function Strip({ thumbs }: { thumbs: Record<string, string> }) {
         <div role="group" aria-label="Selected vehicle">
           <button type="button" className="icon-button" disabled={selected === 0} title="Move forward" aria-label="Move forward in the train" onClick={() => move(selected - 1)}><Icon name="left" /></button>
           <button type="button" className="icon-button" disabled={selected === train.vehicles.length - 1} title="Move back" aria-label="Move back in the train" onClick={() => move(selected + 1)}><Icon name="right" /></button>
-          <button type="button" className="icon-button" disabled={train.vehicles.length === 1} title={train.vehicles.length === 1 ? "A train needs at least one vehicle" : "Remove"} aria-label="Remove from the train" onClick={() => { const { name } = train.vehicles[selected]!; app.change((d) => doc.removeVehicle(d, d.selected)); app.notify("info", `Removed ${name}.`, [], true); }}><Icon name="bin" /></button>
+          <button type="button" className="icon-button" disabled={train.vehicles.length === 1} title={train.vehicles.length === 1 ? "A train needs at least one vehicle" : "Remove"} aria-label="Remove from the train" onClick={app.removeSelected}><Icon name="bin" /></button>
         </div>
       </div>
     </section>

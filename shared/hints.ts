@@ -11,11 +11,11 @@ import { createSpec, lowestPoints, undersideProfile, validateSpec, type ConsistS
 export type Severity = "match" | "near" | "ok" | "warn" | "bad";
 
 /**
- * What a usual value rests on. standard: several sources agree on a size of bought track or trains. estimate: few or
+ * What a usual value rests on. measured: by the user, on a bought wagon, which beats every source. standard: several sources agree on a size of bought track or trains. estimate: few or
  * weak sources. derived: worked out from track sizes. common: what people who build such trains use. convention: a
  * drawing habit. Only a standard may be called one.
  */
-export type HintKind = "standard" | "estimate" | "derived" | "common" | "convention";
+export type HintKind = "measured" | "standard" | "estimate" | "derived" | "common" | "convention";
 
 export interface Hint {
   id: string;
@@ -86,8 +86,8 @@ function kindOf(key: CompatKey): HintKind {
   if (q.derived) return "derived";
   return (q.confidence === "high" || q.confidence === "medium") && q.sources.length > 1 ? "standard" : "estimate";
 }
-const MATCH: Record<HintKind, string> = { standard: "Standard", estimate: "Best estimate", derived: "Worked out", common: "Common size", convention: "Common angle" };
-const NEAR: Record<HintKind, string> = { standard: "Nearly standard", estimate: "Near the estimate", derived: "Near the limit", common: "Near a common size", convention: "Near a common angle" };
+const MATCH: Record<HintKind, string> = { measured: "As you measured", standard: "Standard", estimate: "Best estimate", derived: "Worked out", common: "Common size", convention: "Common angle" };
+const NEAR: Record<HintKind, string> = { measured: "Near your measurement", standard: "Nearly standard", estimate: "Near the estimate", derived: "Near the limit", common: "Near a common size", convention: "Near a common angle" };
 /** The label for a hint of this severity. */
 const label = (severity: Severity, kind: HintKind, words = MATCH[kind]): Pick<Hint, "kind" | "badge"> =>
   severity === "match" ? { kind, badge: words } : severity === "near" ? { kind, badge: NEAR[kind] } : {};
@@ -231,11 +231,13 @@ function heightOffset(spec: TrainSpec): number {
  * Standard values on a parameter's slider. Length and height standards are overall sizes, so their ticks depend on the
  * couplers and on what stands on the roof: pass the current spec to place them exactly.
  */
-export function paramTicks(archetype: ArchetypeId, key: string, spec: TrainSpec = createSpec(archetype)): Tick[] {
+export function paramTicks(archetype: ArchetypeId, key: string, spec: TrainSpec = createSpec(archetype), known: Known = {}): Tick[] {
   const def = paramDef(archetype, key);
   const loco = CATALOG[archetype].kind === "loco";
   let ticks: Tick[] = [];
-  if (def.unit === "deg")
+  if (key === "couplerHeight" && known.magnetHeight !== undefined)
+    ticks = [{ value: known.magnetHeight, label: "As you measured on a bought wagon", snap: true, kind: "measured", confidence: "high", sourceIds: [] }];
+  else if (def.unit === "deg")
     ticks = ANGLES.map((a) => a === COMPAT.curveAngle.nominal
       ? { ...tick(a, "45°, the track curve unit", "curveAngle", true, "convention") }
       : { value: a, label: `${a}°`, snap: true, kind: "convention", confidence: "none", sourceIds: [] });
@@ -273,10 +275,10 @@ export function paramTicks(archetype: ArchetypeId, key: string, spec: TrainSpec 
 }
 
 /** Pulls a value onto a standard one close by. Holding Alt in the UI passes `disabled`. Other values are untouched. */
-export function snap(archetype: ArchetypeId, key: string, value: number, { disabled = false, spec }: { disabled?: boolean; spec?: TrainSpec } = {}): { value: number; tick: Tick | null } {
+export function snap(archetype: ArchetypeId, key: string, value: number, { disabled = false, spec, known }: { disabled?: boolean; spec?: TrainSpec; known?: Known } = {}): { value: number; tick: Tick | null } {
   const def = paramDef(archetype, key);
   if (disabled) return { value, tick: null };
-  const found = nearest(paramTicks(archetype, key, spec), value, snapTolerance(def));
+  const found = nearest(paramTicks(archetype, key, spec, known), value, snapTolerance(def));
   return found ? { value: found.value, tick: found } : { value, tick: null };
 }
 
@@ -290,13 +292,47 @@ const CURVES = [
   { id: "large", label: "large curves", radius: COMPAT.curveLargeRadius },
 ] as const;
 
-/** All hints. A fix is offered only if it settles its hint and makes nothing else worse. */
-export function evaluate(spec: TrainSpec): Hint[] {
-  const hints = collect(spec);
+/** What the user found out about their own bought trains. */
+export interface Known {
+  /** Magnet centre above the table a bought wagon stands on, which is the height above the groove floor. */
+  magnetHeight?: number;
+}
+
+/** A measured height is the truth for this user. The estimate is only mentioned. */
+function measuredHeightHint(value: number, measured: number, found: Severity | undefined, fix: (param: string, value: number) => Pick<Hint, "fix">): Hint {
+  const estimate = COMPAT.magnetCentreAboveGrooveFloor;
+  const off = clean(Math.abs(value - measured));
+  const severity: Severity = same(off, 0) ? "match" : found === "near" ? "near" : off <= HEIGHT_DIFFERENCE_FINE + EPS ? "ok" : "warn";
+  return {
+    id: "standard:couplerHeight", param: "couplerHeight", severity, value, target: measured, ...label(severity, "measured"),
+    title: severity === "match" ? "Magnet height is as you measured" : severity === "warn" ? `Magnet is ${num(off)} mm off the height you measured` : `Magnet is within ${num(off)} mm of the height you measured`,
+    detail: `${num(value, 2)} mm; you measured ${num(measured, 2)} mm on a bought wagon, and that counts. For information: published sources put it from ${num(MAGNET_CENTRE_RANGE.min)} to ${num(MAGNET_CENTRE_RANGE.max)} mm above the groove floor, with ${num(estimate.nominal)} as the best estimate.`,
+    ...(severity === "match" ? {} : fix("couplerHeight", measured)), confidence: "high", sourceIds: [],
+  };
+}
+
+/**
+ * The hints about one vehicle of a train. A fix that would make the train as a whole worse is left out, too.
+ */
+export function evaluateIn(train: ConsistSpec, index: number, known: Known = {}): Hint[] {
+  const hints = evaluate(train.vehicles[index]!, known);
+  if (train.vehicles.length < 2 || !hints.some((h) => h.fix)) return hints;
+  const before = collectConsist(train, known).hints;
   return hints.map((h) => {
     if (!h.fix) return h;
     const { fix, ...rest } = h;
-    const after = collect({ ...spec, params: { ...spec.params, [fix.param]: fix.value } });
+    const vehicles = train.vehicles.map((v, i) => (i === index ? { ...v, params: { ...v.params, [fix.param]: fix.value } } : v));
+    return anyWorse(before, collectConsist({ ...train, vehicles }, known).hints) ? rest : h;
+  });
+}
+
+/** All hints. A fix is offered only if it settles its hint and makes nothing else worse. */
+export function evaluate(spec: TrainSpec, known: Known = {}): Hint[] {
+  const hints = collect(spec, known);
+  return hints.map((h) => {
+    if (!h.fix) return h;
+    const { fix, ...rest } = h;
+    const after = collect({ ...spec, params: { ...spec.params, [fix.param]: fix.value } }, known);
     const same = after.find((x) => x.id === h.id);
     const settled = trouble(same) === 0 && same?.severity !== "near";
     return settled && !anyWorse(hints, after) ? h : rest;
@@ -308,7 +344,7 @@ const trouble = (h: Pick<Hint, "severity"> | undefined): number => (h?.severity 
 const anyWorse = (before: Pick<Hint, "id" | "severity">[], after: Pick<Hint, "id" | "severity">[]): boolean =>
   after.some((x) => trouble(x) > trouble(before.find((y) => y.id === x.id)));
 
-function collect(spec: TrainSpec): Hint[] {
+function collect(spec: TrainSpec, known: Known): Hint[] {
   const p = spec.params;
   const type = CATALOG[spec.archetype];
   const m = measure(spec);
@@ -329,7 +365,7 @@ function collect(spec: TrainSpec): Hint[] {
   /** match, near or null, from the ticks of a parameter. */
   const onTick = (param: string): { severity: "match" | "near"; tick: Tick } | null => {
     const def = paramDef(spec.archetype, param);
-    const t = nearest(paramTicks(spec.archetype, param, spec), p[param]!, snapTolerance(def));
+    const t = nearest(paramTicks(spec.archetype, param, spec, known), p[param]!, snapTolerance(def));
     return t && { severity: same(t.value, p[param]!) ? "match" : "near", tick: t };
   };
 
@@ -338,6 +374,10 @@ function collect(spec: TrainSpec): Hint[] {
   // Published values
   for (const [param, { quantity, why, max: usable, kind = kindOf(quantity), note }] of Object.entries(STANDARDS)) {
     if (!coupled && COUPLER_PARAMS.has(param)) continue;
+    if (param === "couplerHeight" && known.magnetHeight !== undefined) {
+      add(measuredHeightHint(p.couplerHeight, known.magnetHeight, onTick(param)?.severity, fix));
+      continue;
+    }
     const q = COMPAT[quantity];
     const value = p[param]!;
     const found = onTick(param);
@@ -517,7 +557,8 @@ function collect(spec: TrainSpec): Hint[] {
     };
     const longer = touches ? clears("wheelbase", kind === "dip" ? 1 : -1) : null;
     const shorter = touches && part === "coupler" ? clears("couplerProtrusion", -1) : null;
-    const higher = touches && part === "coupler" ? clears("couplerHeight", 1) : null;
+    // Never argue with a height that was measured.
+    const higher = touches && part === "coupler" && known.magnetHeight === undefined ? clears("couplerHeight", 1) : null;
     const ways = [longer !== null && `a wheelbase of ${num(longer)} mm`, shorter !== null && `a coupler standing out only ${num(shorter)} mm`,
       higher !== null && `a magnet centre at ${num(higher)} mm, if your own wagons measure so`].filter((x) => x !== false);
     add({
@@ -540,7 +581,7 @@ function collect(spec: TrainSpec): Hint[] {
     id: "track-clearance", param: moves, severity: little ? "warn" : "ok", value: clean(above), target: TRACK_MARGIN,
     title: little ? `The ${what} ${what === "hubs" ? "come" : "hangs"} close to the track` : "Coupler and hubs clear level track",
     detail: `The lowest point of the ${what} is ${num(above, 2)} mm above level track.${little ? ` Track joints are rarely even, so leave at least ${TRACK_MARGIN} mm. That is this app's advice, not a tested figure.` : ""}`,
-    ...(!little ? {} : moves === "couplerHeight" ? fix(moves, p.couplerHeight + TRACK_MARGIN - above, "up") : fix(moves, p.hubDiameter - 2 * (TRACK_MARGIN - above), "down")), confidence: "none", sourceIds: [],
+    ...(!little || (moves === "couplerHeight" && known.magnetHeight !== undefined) ? {} : moves === "couplerHeight" ? fix(moves, p.couplerHeight + TRACK_MARGIN - above, "up") : fix(moves, p.hubDiameter - 2 * (TRACK_MARGIN - above), "down")), confidence: "none", sourceIds: [],
   });
   if (coupled) {
     const small = joint(spec, COMPAT.curveSmallRadius.nominal);
@@ -674,8 +715,8 @@ export interface ConsistReport {
 }
 
 /** Hints about how the vehicles fit each other. Hints about each vehicle alone come from evaluate(). */
-export function evaluateConsist(train: ConsistSpec): ConsistReport {
-  const report = collectConsist(train);
+export function evaluateConsist(train: ConsistSpec, known: Known = {}): ConsistReport {
+  const report = collectConsist(train, known);
   return {
     ...report,
     hints: report.hints.map((h) => {
@@ -683,20 +724,20 @@ export function evaluateConsist(train: ConsistSpec): ConsistReport {
       const { fix, ...rest } = h;
       const old = train.vehicles[fix.vehicle]!;
       const changed = { ...old, params: { ...old.params, [fix.param]: fix.value } };
-      if (!validateSpec(changed).ok || anyWorse(collect(old), collect(changed))) return rest;
+      if (!validateSpec(changed).ok || anyWorse(collect(old, known), collect(changed, known))) return rest;
       // The vehicle has another neighbour, too.
-      const after = collectConsist({ ...train, vehicles: train.vehicles.map((v, i) => (i === fix.vehicle ? changed : v)) }).hints;
+      const after = collectConsist({ ...train, vehicles: train.vehicles.map((v, i) => (i === fix.vehicle ? changed : v)) }, known).hints;
       return trouble(after.find((x) => x.id === h.id)) === 0 && !anyWorse(report.hints, after) ? h : rest;
     }),
   };
 }
 
-function collectConsist(train: ConsistSpec): ConsistReport {
+function collectConsist(train: ConsistSpec, known: Known): ConsistReport {
   const { vehicles } = train;
   const hints: ConsistHint[] = [];
   const totalLength = clean(vehicles.reduce((sum, v) => sum + measure(v).totalLength, 0));
   const R = COMPAT.curveSmallRadius.nominal;
-  const standard = COMPAT.magnetCentreAboveGrooveFloor;
+  const reference = known.magnetHeight ?? COMPAT.magnetCentreAboveGrooveFloor.nominal;
 
   for (let i = 0; i + 1 < vehicles.length; i++) {
     const [a, b] = [vehicles[i]!, vehicles[i + 1]!];
@@ -709,11 +750,11 @@ function collectConsist(train: ConsistSpec): ConsistReport {
     const difference = clean(Math.abs(a.params.couplerHeight - b.params.couplerHeight));
     const half = Math.min(a.params.magnetDiameter, b.params.magnetDiameter) / 2;
     const severity: Severity = same(difference, 0) ? "match" : difference <= HEIGHT_DIFFERENCE_FINE + EPS ? "ok" : difference <= half + EPS ? "warn" : "bad";
-    const off = Math.abs(a.params.couplerHeight - standard.nominal) > Math.abs(b.params.couplerHeight - standard.nominal) ? i : i + 1;
+    const off = Math.abs(a.params.couplerHeight - reference) > Math.abs(b.params.couplerHeight - reference) ? i : i + 1;
     const other = vehicles[off === i ? i + 1 : i]!.params.couplerHeight;
     hints.push({
       id: `coupling-height:${i}`, vehicles: pair, param: "couplerHeight", severity, ...(severity === "match" ? { kind: "derived" as const, badge: "Same height" } : {}), value: difference, target: 0,
-      title: severity === "match" ? `${names} couple at the same height` : severity === "ok" ? `${names} couple well enough` : severity === "warn" ? `${names} couple weakly` : `${names} miss each other's magnets`,
+      title: severity === "match" ? `${names} have their magnets at the same height` : severity === "ok" ? `${names} have their magnets at nearly the same height` : severity === "warn" ? `${names} may couple weakly` : `${names} miss each other's magnets`,
       detail: `The magnet centres differ by ${num(difference)} mm. Domed couplers tolerate some difference; how much is this app's estimate.`,
       ...(severity === "warn" || severity === "bad" ? { fix: { vehicle: off, param: "couplerHeight", value: other } } : {}),
       confidence: "low", sourceIds: ["dshr"],
@@ -725,7 +766,14 @@ function collectConsist(train: ConsistSpec): ConsistReport {
     hints.push({
       id: `coupled-gap:${i}`, vehicles: pair, param: "couplerProtrusion", severity: gap < 0 ? "bad" : gap < COMFORTABLE_GAP ? "warn" : "ok", value: clean(gap), target: COMFORTABLE_GAP,
       title: gap < 0 ? `${names} collide in small curves` : gap < COMFORTABLE_GAP ? `${names} nearly touch in small curves` : `${names} stay apart in small curves`,
-      detail: `Their inner corners are ${gap < 0 ? `${num(-gap)} mm into each other` : `${num(gap)} mm apart`} on the small curve. Their magnets are ${num(front.magnetGap + rear.magnetGap)} mm apart there; how well they hold at that distance has not been tested.`, confidence: "medium", sourceIds: COMPAT.curveSmallRadius.sources,
+      detail: `Their inner corners are ${gap < 0 ? `${num(-gap)} mm into each other` : `${num(gap)} mm apart`} on the small curve.`, confidence: "medium", sourceIds: COMPAT.curveSmallRadius.sources,
+    });
+    const magnets = front.magnetGap + rear.magnetGap;
+    const closed = magnetDepth(a) + magnetDepth(b);
+    hints.push({
+      id: `coupled-magnets:${i}`, vehicles: pair, severity: "ok", kind: "derived", badge: "Not tested", value: clean(magnets), target: closed,
+      title: `Magnets of ${names.toLowerCase()} are ${closed > 0 ? `${num(closed)} mm apart on straight track` : "together on straight track"} and ${num(magnets)} mm apart in small curves`,
+      detail: "Worked out from the shapes. How well the magnets hold at that distance has not been tested.", confidence: "none", sourceIds: [],
     });
     const apart = Math.abs(shift(a) - shift(b));
     hints.push({

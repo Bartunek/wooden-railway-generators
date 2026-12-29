@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ALL_PRESETS, CATALOG, type ArchetypeId } from "../../../shared/catalog.ts";
-import { MAX_VEHICLES, specFromPreset } from "../../../shared/spec.ts";
+import { MAX_VEHICLES } from "../../../shared/spec.ts";
 import * as app from "../state/app.ts";
 import * as doc from "../state/doc.ts";
 import { Icon } from "./icons.tsx";
@@ -52,11 +52,11 @@ export function Catalogue({ onDone }: { onDone(): void }) {
             <ul>
               {ALL_PRESETS.filter((p) => p.archetype === type.id).map(({ preset }) => (
                 <li key={preset.id} className={cx("card", now.archetype === type.id && now.name === preset.name && "on")}>
-                  <button type="button" className="card-main" title={preset.description} aria-label={`${preset.name}: replace the selected vehicle`} data-preset={preset.id} onClick={() => { app.change((d) => doc.replaceVehicle(d, d.selected, specFromPreset(preset.id))); onDone(); }}>
+                  <button type="button" className="card-main" title={preset.description} aria-label={`${preset.name}: replace the selected vehicle`} data-preset={preset.id} onClick={() => { app.change((d) => doc.replaceVehicle(d, d.selected, app.newVehicle(preset.id))); onDone(); }}>
                     <PresetPicture id={preset.id} archetype={type.id} color={Object.values(preset.colors)[0]!} />
                     <span>{preset.name}</span>
                   </button>
-                  <button type="button" className="card-add" disabled={full} title={full ? `A train holds at most ${MAX_VEHICLES} vehicles` : "Add to the train"} aria-label={`Add ${preset.name} to the train`} data-add={preset.id} onClick={() => { app.change((d) => doc.insertVehicle(d, d.selected + 1, specFromPreset(preset.id))); app.setView({ scope: "train" }); onDone(); }}><Icon name="plus" size={16} /></button>
+                  <button type="button" className="card-add" disabled={full} title={full ? `A train holds at most ${MAX_VEHICLES} vehicles` : "Add to the train"} aria-label={`Add ${preset.name} to the train`} data-add={preset.id} onClick={() => { app.change((d) => doc.insertVehicle(d, d.selected + 1, app.newVehicle(preset.id))); app.setView({ scope: "train" }); onDone(); }}><Icon name="plus" size={16} /></button>
                 </li>
               ))}
             </ul>

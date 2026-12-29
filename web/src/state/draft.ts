@@ -1,17 +1,17 @@
 /**
- * Reads trains that are not finished: a vehicle may have an impossible combination of values, and names may be empty.
- * Everything else is as strict as in shared/spec.ts, which the server and the exports use. Pure.
+ * Reads trains that are not finished, or that were made with another version of this app. Such a train must never be lost:
+ * - values out of range and impossible combinations stay as they are, and check() explains them;
+ * - settings that are missing get their default, unknown ones are left out, and both are reported.
+ * Only known keys are ever copied. What is no train at all is refused. The server and the exports stay strict. Pure.
  */
-import { CATALOG } from "../../../shared/catalog.ts";
-import { MAX_JSON_LENGTH, MAX_NAME_LENGTH, MAX_VEHICLES, specFromPreset, validateConsist, validateSpec, type ConsistSpec, type Result, type SpecIssue, type TrainSpec } from "../../../shared/spec.ts";
+import { CATALOG, isArchetypeId, type OptionDef, type OptionValue } from "../../../shared/catalog.ts";
+import { MAX_JSON_LENGTH, MAX_NAME_LENGTH, MAX_VEHICLES, validateSpec, type ConsistSpec, type SpecIssue, type SpecOptions, type SpecParams, type TrainSpec } from "../../../shared/spec.ts";
 
 const PLACEHOLDER = "Unnamed";
-const isBlank = (name: unknown): name is string => typeof name === "string" && name.length <= MAX_NAME_LENGTH && name.trim() === "";
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-/** The same thing with a name, so that the strict checks look at everything else. */
-const named = (v: unknown): unknown => (isObject(v) && Object.hasOwn(v, "name") && isBlank(v["name"]) ? { ...v, name: PLACEHOLDER } : v);
+type Plain = Record<string, unknown>;
+const isObject = (v: unknown): v is Plain => typeof v === "object" && v !== null && !Array.isArray(v);
 /** For the server, which wants a name. The shape does not depend on it. */
-export const withName = (spec: TrainSpec): TrainSpec => (isBlank(spec.name) ? { ...spec, name: PLACEHOLDER } : spec);
+export const withName = (spec: TrainSpec): TrainSpec => (spec.name.trim() === "" ? { ...spec, name: PLACEHOLDER } : spec);
 
 /** What is wrong with the shape alone. */
 export function shapeIssues(spec: TrainSpec): SpecIssue[] {
@@ -19,46 +19,131 @@ export function shapeIssues(spec: TrainSpec): SpecIssue[] {
   return result.ok ? [] : result.errors;
 }
 
-/** Values from a file, with a message that fits what is really there. */
-function explain(issue: SpecIssue, vehicle: unknown): SpecIssue {
-  const [group, key] = issue.path.split(".");
-  if (issue.code !== "type" || group !== "params" || key === undefined || !isObject(vehicle) || !isObject(vehicle["params"])) return issue;
-  const value = Object.hasOwn(vehicle["params"], key) ? vehicle["params"][key] : undefined;
-  if (typeof value !== "string") return issue;
-  const type = Object.values(CATALOG).find((a) => a.id === vehicle["archetype"]);
-  const name = type?.params.find((d) => d.key === key)?.label ?? key;
-  return { ...issue, message: `${name} is stored as text, not as a number. Remove the quotes around it.` };
-}
+export type DraftResult = { ok: true; value: ConsistSpec; /** What had to be left out or filled in, in words. */ changes: string[] } | { ok: false; errors: SpecIssue[] };
 
-export function readDraftVehicle(input: unknown): Result<TrainSpec> {
-  const candidate = named(input);
-  const strict = validateSpec(candidate);
-  if (!strict.ok && strict.errors.some((e) => e.code !== "geometry")) return { ok: false, errors: strict.errors.map((e) => explain(e, input)) };
-  // Here every key is known and every value is in range, so a plain copy is safe.
-  const spec = strict.ok ? strict.value : (structuredClone(candidate) as TrainSpec);
-  return { ok: true, value: { ...spec, name: (input as { name: string }).name } };
-}
+const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
+/** A key from a file, short and without odd characters. */
+const show = (value: unknown): string => {
+  const clean = String(value).replace(/[^\x20-\x7e\u00a0-\ud7ff]/g, "?");
+  return clean.length > 40 ? `${clean.slice(0, 40)}...` : clean;
+};
+/** The same key may say something else on Object.prototype, so only own ones count. */
+const own = (o: Plain, key: string): unknown => (Object.hasOwn(o, key) ? o[key] : undefined);
 
-export function readDraft(input: unknown): Result<ConsistSpec> {
-  const vehicles = isObject(input) && Object.hasOwn(input, "vehicles") && Array.isArray(input["vehicles"]) ? (input["vehicles"] as unknown[]) : null;
-  const countable = vehicles !== null && vehicles.length >= 1 && vehicles.length <= MAX_VEHICLES;
-  // The document itself, checked with a vehicle that is known to be good.
-  const frame = validateConsist(countable ? { ...(named(input) as object), vehicles: [specFromPreset("steam-fern")] } : named(input));
-  const errors = frame.ok ? [] : [...frame.errors];
-  const read: TrainSpec[] = [];
-  if (countable)
-    for (const [i, raw] of vehicles.entries()) {
-      const one = readDraftVehicle(raw);
-      if (one.ok) read.push(one.value);
-      else errors.push(...one.errors.map((e) => ({ ...e, path: `vehicles[${i}]${e.path ? `.${e.path}` : ""}` })));
+class Reader {
+  readonly errors: SpecIssue[] = [];
+  readonly changes: string[] = [];
+  refuse(path: string, code: SpecIssue["code"], message: string): void {
+    if (this.errors.length < 100) this.errors.push({ path, code, message });
+  }
+  change(text: string): void {
+    if (this.changes.length < 100) this.changes.push(text);
+  }
+
+  keys(o: Plain, knownKeys: readonly string[], path: string, what: string, where: string): void {
+    for (const key of Reflect.ownKeys(o)) {
+      if (typeof key === "symbol" || FORBIDDEN.has(key)) this.refuse(path, "forbidden", `The key "${show(String(key))}" is not allowed.`);
+      else if (!knownKeys.includes(key)) this.change(`${where}: left out the unknown ${what} "${show(key)}".`);
     }
-  if (errors.length > 0) return { ok: false, errors: errors.slice(0, 100) };
-  return { ok: true, value: { version: 1, name: (input as { name: string }).name, vehicles: read } };
+  }
+
+  name(o: Plain, path: string): string {
+    const name = own(o, "name");
+    if (name === undefined) return "";
+    if (typeof name !== "string") this.refuse(path, "type", "The name must be text.");
+    else if (name.length > MAX_NAME_LENGTH) this.refuse(path, "name", `The name is too long: ${name.length} characters, at most ${MAX_NAME_LENGTH}.`);
+    else if (/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(name)) this.refuse(path, "name", "The name contains characters that cannot be shown.");
+    else return name;
+    return "";
+  }
+
+  group(o: Plain, key: string, path: string): Plain {
+    const group = own(o, key);
+    if (group === undefined) return {};
+    if (isObject(group)) return group;
+    this.refuse(`${path}${key}`, "type", `The ${key} must be an object.`);
+    return {};
+  }
+
+  option(def: OptionDef, value: unknown, where: string): OptionValue {
+    const fits = def.type === "boolean" ? typeof value === "boolean" : def.type === "integer" ? Number.isInteger(value) : def.values.some((v) => v.value === value);
+    if (fits) return value as OptionValue;
+    const name = def.type === "enum" ? def.values.find((v) => v.value === def.default)!.label : String(def.default);
+    this.change(value === undefined ? `${where}: ${def.label} was missing and is now "${name}".` : `${where}: ${def.label} was "${show(value)}", which does not exist here, and is now "${name}".`);
+    return def.default;
+  }
+
+  vehicle(input: unknown, path: string, where: string): TrainSpec | null {
+    const at = path ? `${path}.` : "";
+    const before = this.errors.length;
+    if (!isObject(input)) {
+      this.refuse(path, "type", "A vehicle must be an object.");
+      return null;
+    }
+    const id = own(input, "archetype");
+    if (!isArchetypeId(id)) {
+      this.refuse(`${at}archetype`, "enum", `Unknown vehicle type "${show(id)}".`);
+      return null;
+    }
+    this.version(input, `${at}version`);
+    this.keys(input, ["version", "name", "archetype", "params", "options", "colors"], path, "field", where);
+    const type = CATALOG[id];
+    const [params, options, colors] = [this.group(input, "params", at), this.group(input, "options", at), this.group(input, "colors", at)];
+    this.keys(params, type.params.map((d) => d.key), `${at}params`, "size", where);
+    this.keys(options, type.options.map((d) => d.key), `${at}options`, "option", where);
+    this.keys(colors, type.colors.map((d) => d.key), `${at}colors`, "colour", where);
+    const spec: TrainSpec = { version: 1, name: this.name(input, `${at}name`), archetype: id, params: {} as SpecParams, options: {} as SpecOptions, colors: {} };
+    for (const def of type.params) {
+      const value = own(params, def.key);
+      if (value === undefined) {
+        spec.params[def.key] = def.default;
+        this.change(`${where}: ${def.label} was missing and is now ${def.default} ${def.unit === "deg" ? "degrees" : "mm"}.`);
+      } else if (typeof value === "number" && Number.isFinite(value)) spec.params[def.key] = value;
+      else this.refuse(`${at}params.${def.key}`, "type", typeof value === "string" ? `${def.label} is stored as text, not as a number. Remove the quotes around it.` : `${def.label} must be a number.`);
+    }
+    for (const def of type.options) spec.options[def.key] = this.option(def, own(options, def.key), where);
+    for (const def of type.colors) {
+      const value = own(colors, def.key);
+      if (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)) spec.colors[def.key] = value;
+      else if (value === undefined) {
+        spec.colors[def.key] = def.default;
+        this.change(`${where}: the colour of ${def.label.toLowerCase()} was missing and is now the usual one.`);
+      } else this.refuse(`${at}colors.${def.key}`, "color", `${def.label} must be a colour like #2f7d5b.`);
+    }
+    return this.errors.length === before ? spec : null;
+  }
+
+  version(o: Plain, path: string): void {
+    const version = own(o, "version");
+    if (version !== 1) this.refuse(path, "version", `Unsupported version ${show(version)}; this app reads version 1.`);
+  }
+
+  train(input: unknown): ConsistSpec | null {
+    if (!isObject(input)) {
+      this.refuse("", "type", "A train must be an object.");
+      return null;
+    }
+    // A file of one vehicle is welcome, too.
+    if (Object.hasOwn(input, "archetype") && !Object.hasOwn(input, "vehicles")) {
+      const one = this.vehicle(input, "", "The vehicle");
+      return one && { version: 1, name: one.name, vehicles: [one] };
+    }
+    this.version(input, "version");
+    this.keys(input, ["version", "name", "vehicles"], "", "field", "The train");
+    const name = this.name(input, "name");
+    const raw = own(input, "vehicles");
+    if (!Array.isArray(raw)) this.refuse("vehicles", "type", "The vehicles must be a list.");
+    else if (raw.length < 1 || raw.length > MAX_VEHICLES) this.refuse("vehicles", "size", `A train needs 1 to ${MAX_VEHICLES} vehicles, not ${raw.length}.`);
+    else {
+      const vehicles = raw.map((v: unknown, i) => this.vehicle(v, `vehicles[${i}]`, `Vehicle ${i + 1}`));
+      if (vehicles.every((v) => v !== null)) return { version: 1, name, vehicles };
+    }
+    return null;
+  }
 }
 
-/** A train file, or a file of one vehicle. */
-export function parseDraft(text: string): Result<ConsistSpec> {
-  const fail = (code: SpecIssue["code"], message: string): Result<ConsistSpec> => ({ ok: false, errors: [{ path: "", code, message }] });
+export function parseDraft(text: string): DraftResult {
+  const fail = (code: SpecIssue["code"], message: string): DraftResult => ({ ok: false, errors: [{ path: "", code, message }] });
   if (text.length > MAX_JSON_LENGTH) return fail("size", "The file is too large to be a train.");
   let input: unknown;
   try {
@@ -66,9 +151,31 @@ export function parseDraft(text: string): Result<ConsistSpec> {
   } catch {
     return fail("json", "The file is not valid JSON.");
   }
-  if (isObject(input) && Object.hasOwn(input, "archetype") && !Object.hasOwn(input, "vehicles")) {
-    const one = readDraftVehicle(input);
-    return one.ok ? { ok: true, value: { version: 1, name: one.value.name, vehicles: [one.value] } } : one;
+  const reader = new Reader();
+  const value = reader.train(input);
+  return value && reader.errors.length === 0 ? { ok: true, value, changes: reader.changes } : { ok: false, errors: reader.errors };
+}
+
+// ---------------------------------------------------------------- values outside the limits
+
+export interface OutOfRange {
+  path: string;
+  label: string;
+  value: number;
+  /** The closest value that is allowed. */
+  to: number;
+}
+export function outOfRange(spec: TrainSpec): OutOfRange[] {
+  const type = CATALOG[spec.archetype];
+  const found = (path: string, d: { label: string; min: number; max: number }, value: number): OutOfRange[] =>
+    value < d.min || value > d.max ? [{ path, label: d.label, value, to: Math.min(d.max, Math.max(d.min, value)) }] : [];
+  return [...type.params.flatMap((d) => found(`params.${d.key}`, d, spec.params[d.key]!)), ...type.options.flatMap((d) => (d.type === "integer" ? found(`options.${d.key}`, d, Number(spec.options[d.key])) : []))];
+}
+export function bringIntoRange(spec: TrainSpec): TrainSpec {
+  const next = { ...spec, params: { ...spec.params }, options: { ...spec.options } };
+  for (const { path, to } of outOfRange(spec)) {
+    const [group, key] = path.split(".") as ["params" | "options", string];
+    next[group][key] = to;
   }
-  return readDraft(input);
+  return next;
 }

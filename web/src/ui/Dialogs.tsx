@@ -3,7 +3,6 @@ import { safeFileName } from "../../../shared/spec.ts";
 import { download, getExports, postExport } from "../api/client.ts";
 import { ApiError, type ExportOption, type ExportTarget } from "../api/types.ts";
 import * as app from "../state/app.ts";
-import * as doc from "../state/doc.ts";
 import { check, readNumber } from "../state/fit.ts";
 import { Icon } from "./icons.tsx";
 import { viewerRef } from "./Stage.tsx";
@@ -234,7 +233,7 @@ export function NewDialog() {
     <Modal title="Start a new train?" onClose={close}>
       <div className="modal-body">
         <p>This clears the present train. Save it first if you want to keep a file. You can also undo this step.</p>
-        <footer><button type="button" className="button" onClick={app.saveFile}>Save a file</button><button type="button" className="button primary" onClick={() => { app.change(() => doc.firstDoc()); app.setView({ scope: "vehicle" }); close(); }}>Start new</button></footer>
+        <footer><button type="button" className="button" onClick={app.saveFile}>Save a file</button><button type="button" className="button primary" onClick={() => { app.change(app.newTrain); app.setView({ scope: "vehicle" }); close(); }}>Start new</button></footer>
       </div>
     </Modal>
   );

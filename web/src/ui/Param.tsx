@@ -4,8 +4,9 @@ import { paramTicks, snap, type Hint, type Severity } from "../../../shared/hint
 import type { SpecIssue, TrainSpec } from "../../../shared/spec.ts";
 import * as app from "../state/app.ts";
 import * as doc from "../state/doc.ts";
-import { nearestValid, readNumber, showNumber } from "../state/fit.ts";
+import { nearestValid, raiseDeck, readNumber, showNumber } from "../state/fit.ts";
 import { Icon } from "./icons.tsx";
+import { known } from "../state/measured.ts";
 import { whyUnused } from "../state/unused.ts";
 import { cx, SEVERITY, toneOf } from "./words.ts";
 
@@ -25,13 +26,17 @@ export function applyFix(path: string, value: number): void {
 }
 
 /** Why something cannot be built, with a way out if there is one. */
-export function IssueNote({ spec, issue, named = false }: { spec: TrainSpec; issue: SpecIssue; named?: boolean }) {
-  const way = nearestValid(spec, issue.path);
+export function IssueNote({ spec, issue }: { spec: TrainSpec; issue: SpecIssue }) {
+  // A measured height is right by definition, so the deck has to make room for it.
+  const measured = issue.path === "params.couplerHeight" && issue.code === "geometry" && spec.params.couplerHeight === known().magnetHeight;
+  const raised = measured ? raiseDeck(spec) : null;
+  const way = measured ? null : nearestValid(spec, issue.path);
   return (
     <div className="note bad" role="alert">
       <Icon name="bad" size={16} />
       <p>{issue.message}</p>
-      {way && <button type="button" className="fix" onClick={() => applyFix(way.path, way.value)} aria-label={named ? undefined : `Use ${showNumber(way.value)}`}>Use {showNumber(way.value)}</button>}
+      {way && <button type="button" className="fix" onClick={() => applyFix(way.path, way.value)}>Use {showNumber(way.value)}</button>}
+      {raised && <button type="button" className="fix" onClick={() => app.change((d) => doc.setVehicle(d, d.selected, () => raised))}>Raise the deck to {showNumber(raised.params.deckHeight)}</button>}
     </div>
   );
 }
@@ -67,7 +72,7 @@ function NumberBox({ def, value, invalid, disabled, describedBy, onError }: { de
 
 function Slider({ def, value, spec, tone, disabled, describedBy }: { def: ParamDef; value: number; spec: TrainSpec; tone: string | null; disabled: boolean; describedBy: string }) {
   const dragging = useRef(false);
-  const ticks = disabled ? [] : paramTicks(spec.archetype, def.key, spec);
+  const ticks = disabled ? [] : paramTicks(spec.archetype, def.key, spec, known());
   const share = (v: number) => (v - def.min) / (def.max - def.min);
   const stop = () => {
     if (!dragging.current) return;
@@ -98,7 +103,7 @@ function Slider({ def, value, spec, tone, disabled, describedBy }: { def: ParamD
         onKeyDown={keys}
         onChange={(e) => {
           const raw = Number(e.target.value);
-          const { value: next, tick } = snap(spec.archetype, def.key, raw, { disabled: altDown, spec });
+          const { value: next, tick } = snap(spec.archetype, def.key, raw, { disabled: altDown, spec, known: known() });
           app.setParam(def.key, tick ? next : onStep(def, raw), true);
         }}
       />

@@ -27,7 +27,8 @@
 }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
-body { background: var(--board); overflow: hidden; }
+/* Names come from the user and may be one long word. Inherited by everything, so no place can forget it. */
+body { background: var(--board); overflow: hidden; overflow-wrap: anywhere; }
 h1, h2, h3, h4, p, ul, ol, dl, dd, fieldset { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 fieldset { border: 0; min-width: 0; }
@@ -117,6 +118,8 @@ h3 { font: 650 15px/1.25 var(--sign); }
 .board > .stage { grid-row: 2; }
 .board > .strip { grid-row: 3; }
 .banners { grid-row: 1; }
+.banner + .banner { border-top: 1px solid #d9b45f; }
+.banner > span { flex: 1 1 260px; min-width: 0; }
 .banner { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 14px; background: var(--warn-bg); color: #5a3600; font-weight: 500; }
 .stage { position: relative; margin: 14px 14px 0; background: var(--sheet); box-shadow: 0 1px 2px #17364f33, 0 6px 18px #17364f1f; min-height: 0; overflow: hidden; }
 .stage.technical::after { content: ""; position: absolute; inset: 9px; border: 1.5px solid var(--ink); pointer-events: none; }
@@ -176,6 +179,7 @@ h3 { font: 650 15px/1.25 var(--sign); }
 .wagon-label span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .dot { position: relative; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; }
 .dot.is-match { background: var(--match-bg); color: var(--match); }
+.dot.is-plain { background: #dfe6df; color: #3d5563; }
 .dot.is-warn { background: var(--warn-bg); color: var(--warn); }
 .dot.is-bad { background: var(--bad-bg); color: var(--bad); }
 .joint { width: 26px; height: 26px; display: grid; place-items: center; border: 0; background: none; padding: 0; color: var(--ink); }
@@ -196,6 +200,7 @@ h3 { font: 650 15px/1.25 var(--sign); }
 .verdict strong { display: block; font: 650 17px/1.2 var(--sign); }
 .verdict small { font-size: 13px; }
 .verdict.is-match { background: var(--match-bg); color: #124a2f; }
+.verdict.is-plain { background: var(--sheet-low); color: #22343f; }
 .verdict.is-warn { background: var(--warn-bg); color: #5a3600; }
 .verdict.is-bad { background: var(--bad-bg); color: #7c1d13; }
 button.verdict:hover { filter: brightness(0.97); }
@@ -407,6 +412,15 @@ progress { width: 100%; height: 8px; accent-color: var(--ink); }
 .sheet ol { list-style: decimal; padding-left: 20px; display: grid; gap: 5px; }
 
 /* ---------------------------------------------------------------- smaller screens */
+/* On a low or narrow picture the title block keeps to one row, to leave room for the drawing. */
+@media (max-width: 1240px), (max-height: 800px) {
+  .title-block { grid-template-columns: minmax(0, 1fr) auto; }
+  .title-block .wide { grid-column: auto; }
+  .title-block div:first-child { border-right: 1px solid var(--ink); }
+  .title-block div:first-child dd { font-size: 14px; }
+  .title-block div:nth-child(2), .title-block div:nth-child(4), .title-block div:nth-child(5) { display: none; }
+  .title-block div:nth-child(3) { border-top: 0; border-left: 0; }
+}
 @media (max-width: 1240px) {
   .app { grid-template-columns: minmax(0, 1fr) 338px; grid-template-areas: "bar bar" "board panel"; }
   .catalogue-toggle { display: inline-flex; }
@@ -418,7 +432,7 @@ progress { width: 100%; height: 8px; accent-color: var(--ink); }
   .stage-top { right: 20px; top: 60px; }
   .stage-views { right: auto; left: 20px; }
   .stage-status { top: 104px; }
-  .technical .stage-tools { right: 20px; bottom: 142px; }
+  .technical .stage-tools { right: 20px; bottom: 62px; }
   .realistic .stage-tools { bottom: 20px; }
   .strip { padding: 8px 10px; }
   .export { grid-template-columns: 270px minmax(0, 1fr); }

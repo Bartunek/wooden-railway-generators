@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { COMPAT, SOURCES, type Confidence, type SourceId } from "../../../shared/compat.ts";
 import { CATALOG } from "../../../shared/catalog.ts";
-import { evaluateConsist, MAGNET_CENTRE_RANGE, measure, type ConsistHint, type Hint, type Severity } from "../../../shared/hints.ts";
+import { MAGNET_CENTRE_RANGE, measure, type ConsistHint, type Hint, type Severity } from "../../../shared/hints.ts";
 import type { ConsistSpec, TrainSpec } from "../../../shared/spec.ts";
 import * as app from "../state/app.ts";
 import * as doc from "../state/doc.ts";
-import { keepMeasured, measuredHeight } from "../state/measured.ts";
-import { check as checkSpec, readNumber, showNumber, showSize, verdictOf, type Check } from "../state/fit.ts";
+import { keepMeasured, known } from "../state/measured.ts";
+import { check as checkSpec, checkTrain, readNumber, showNumber, showSize, verdictOf, type Check } from "../state/fit.ts";
 import { Icon } from "./icons.tsx";
 import { IssueNote } from "./Param.tsx";
-import { CONFIDENCE, cx, SEVERITY, toneOf, VERDICT } from "./words.ts";
+import { CONFIDENCE, cx, headline, SEVERITY, toneOf } from "./words.ts";
 
 /** Shows a parameter in the customiser and puts the focus there. */
 export function goToParam(key: string): void {
@@ -71,11 +71,13 @@ function MagnetHeight({ spec, train }: { spec: TrainSpec; train: ConsistSpec }) 
   const usable = centre !== null && centre >= def.min && centre <= def.max;
   const couplers = train.vehicles.filter((v) => v.options.coupler !== "none").length;
   if (spec.options.coupler === "none") return null;
-  const settled = !magnetIsGuess(spec);
+  const { magnetHeight } = known();
+  const settled = magnetHeight !== undefined;
   return (
     <section className="measure" aria-labelledby="measure-title">
-      <h3 id="measure-title"><Icon name="ruler" />{settled ? "Magnet height as you measured it" : "Measure the magnet height first"}</h3>
-      <p>{settled ? "You measured this on your own wagon." : "Nobody has published this size."} Sources put it anywhere from {showNumber(MAGNET_CENTRE_RANGE.min)} to {showNumber(MAGNET_CENTRE_RANGE.max)} mm above the groove floor, which is where the wheels stand, like the table below. This app starts at {showNumber(q.nominal)}. If it is wrong, your train may not couple with bought wagons. Now: <strong>{showNumber(spec.params.couplerHeight)} mm</strong>.</p>
+      <h3 id="measure-title"><Icon name="ruler" />{settled ? "Your measured magnet height" : "Measure the magnet height first"}</h3>
+      {settled && <p>You measured <strong>{showNumber(magnetHeight)} mm</strong> on a bought wagon, and that counts. New vehicles get it at once. This one has <strong>{showNumber(spec.params.couplerHeight)} mm</strong>.</p>}
+      <p>{settled ? "For comparison: sources" : "Nobody has published this size. Sources"} put it anywhere from {showNumber(MAGNET_CENTRE_RANGE.min)} to {showNumber(MAGNET_CENTRE_RANGE.max)} mm above the groove floor, which is where the wheels stand, like the table below.{!settled && <> This app starts at {showNumber(q.nominal)}. If it is wrong, your train may not couple with bought wagons. Now: <strong>{showNumber(spec.params.couplerHeight)} mm</strong>.</>}</p>
       <svg viewBox="0 0 300 104" role="img" aria-label="A bought wagon on a flat table. Measure from the table to the lower and the upper edge of the magnet.">
         <path className="table" d="M6 88h288" />
         <path className="wagon" d="M14 28h176v36H14zM34 64h150v6H34z" />
@@ -92,13 +94,19 @@ function MagnetHeight({ spec, train }: { spec: TrainSpec; train: ConsistSpec }) 
         <label>Lower edge <span className="number"><input type="text" inputMode="decimal" value={low} onChange={(e) => setLow(e.target.value)} /><span>mm</span></span></label>
         <label>Upper edge <span className="number"><input type="text" inputMode="decimal" value={high} onChange={(e) => setHigh(e.target.value)} /><span>mm</span></span></label>
         <button type="button" className="button" disabled={!usable} onClick={() => {
+          const before = known().magnetHeight ?? null;
+          const old = new Map(train.vehicles.map((v, i) => [app.present().ids[i]!, v.params.couplerHeight]));
           keepMeasured(centre!);
           app.change((d) => ({ ...d, train: { ...d.train, vehicles: d.train.vehicles.map((v) => (v.options.coupler === "none" ? v : { ...v, params: { ...v.params, couplerHeight: centre! } })) } }));
-          app.notify("info", `Magnet centre set to ${showNumber(centre!)} mm on ${couplers === 1 ? "this vehicle" : `all ${couplers} vehicles`}.`, [], true);
+          app.notify("info", `Magnet centre set to ${showNumber(centre!)} mm on ${couplers === 1 ? "this vehicle" : `all ${couplers} vehicles`}.`, [], (d) => {
+            keepMeasured(before);
+            return { ...d, train: { ...d.train, vehicles: d.train.vehicles.map((v, i) => ({ ...v, params: { ...v.params, couplerHeight: old.get(d.ids[i]!) ?? v.params.couplerHeight } })) } };
+          });
         }}>{usable ? `Use ${showNumber(centre)} mm${couplers > 1 ? " for the whole train" : ""}` : "Use this height"}</button>
       </div>
       {a !== null && b !== null && b <= a && <p className="error-text" role="alert">The upper edge must be higher than the lower one.</p>}
       {centre !== null && !usable && <p className="error-text" role="alert">That gives {showNumber(centre)} mm. Only {def.min} to {def.max} mm can be built, so please measure again.</p>}
+      {settled && <button type="button" className="text-button" onClick={() => { keepMeasured(null); app.change((d) => ({ ...d, train: { ...d.train } })); }}>Forget this measurement</button>}
       <Sources confidence={q.confidence} ids={q.sources} />
     </section>
   );
@@ -130,15 +138,16 @@ function HintGroups({ hints, spec }: { hints: (Hint | ConsistHint)[]; spec?: Tra
   })}</>;
 }
 
-/** Until someone measures a real wagon, or moves the height away from that measurement. */
-export const magnetIsGuess = (spec: TrainSpec): boolean => spec.options.coupler !== "none" && measuredHeight() !== spec.params.couplerHeight;
+/** Until someone measures a real wagon. */
+export const magnetIsGuess = (spec: TrainSpec): boolean => spec.options.coupler !== "none" && known().magnetHeight === undefined;
 
 export function Verdict({ check, onOpen }: { check: Check; onOpen?: () => void }) {
-  const { icon, word, state } = VERDICT[check.verdict];
+  const { icon, word, state, open } = headline(check);
   const count = (s: Severity) => check.hints.filter((h) => h.severity === s).length;
   const [bad, warn, near] = [count("bad"), count("warn"), count("near")];
   const text = check.verdict === "impossible" ? check.issues[0]!.message
-    : [bad && `${bad} ${bad === 1 ? "problem" : "problems"}`, warn && `${warn} to check`, near && `${near} close to a usual value`].filter(Boolean).join(", ") || "No problems by calculation, not tried yet";
+    : [bad && `${bad} ${bad === 1 ? "problem" : "problems"}`, warn && `${warn} to check`, near && `${near} close to a usual value`].filter(Boolean).join(", ")
+      || (open > 0 ? `${open} ${open === 1 ? "thing" : "things"} to try on your own track` : "Not tried on real track yet");
   // The one thing to know, if there is only one.
   const only = check.hints.filter((h) => h.severity === "warn" || h.severity === "bad");
   const alone = check.verdict !== "impossible" && only.length === 1 ? only[0]!.title : text;
@@ -147,15 +156,15 @@ export function Verdict({ check, onOpen }: { check: Check; onOpen?: () => void }
   return onOpen ? <button type="button" className={cx("verdict", `is-${state}`)} data-verdict={check.verdict} onClick={onOpen}>{inside}<Icon name="right" size={16} /></button> : <div className={cx("verdict", `is-${state}`)} data-verdict={check.verdict}>{inside}</div>;
 }
 
-export function FitPanel({ spec, train, check }: { spec: TrainSpec; train: ConsistSpec; check: Check }) {
-  const whole = train.vehicles.length > 1 && train.vehicles.every((v) => checkSpec(v).issues.length === 0) ? evaluateConsist(train) : null;
+export function FitPanel({ spec, train, check, pictured }: { spec: TrainSpec; train: ConsistSpec; check: Check; pictured: boolean }) {
+  const whole = train.vehicles.length > 1 ? checkTrain(train) : null;
   const m = check.issues.length === 0 ? measure(spec) : null;
   return (
     <div className="fit">
       {check.issues.length > 0 && (
         <section>
           <h3>These values cannot be built</h3>
-          <p className="quiet">The picture shows the last vehicle that could.</p>
+          <p className="quiet">{pictured ? "The picture shows the last vehicle that could." : "There is no picture until they can."}</p>
           {check.issues.map((i) => <IssueNote key={i.path + i.message} spec={spec} issue={i} />)}
         </section>
       )}
@@ -170,7 +179,7 @@ export function FitPanel({ spec, train, check }: { spec: TrainSpec; train: Consi
       )}
       {m && <p className="quiet">In mm. Heights count from the bottom of the track groove, where the wheels run.</p>}
       {whole && <section><h3>In this train</h3><HintGroups hints={whole.hints} /></section>}
-      {whole && check.hints.length > 0 && <h3>{spec.name}</h3>}
+      {whole && check.hints.length > 0 && <h3>{spec.name || "This vehicle"}</h3>}
       <HintGroups hints={check.hints} spec={spec} />
     </div>
   );
@@ -179,5 +188,5 @@ export function FitPanel({ spec, train, check }: { spec: TrainSpec; train: Consi
 export const trainVerdict = (train: ConsistSpec) => {
   const checks = train.vehicles.map(checkSpec);
   if (checks.some((c) => c.verdict === "impossible")) return "impossible" as const;
-  return verdictOf([...checks.flatMap((c) => c.hints), ...evaluateConsist(train).hints]);
+  return verdictOf([...checks.flatMap((c) => c.hints), ...checkTrain(train)!.hints]);
 };

@@ -120,7 +120,8 @@ export class Viewer {
       // Changing the kind of picture keeps the camera, unless something would be cut off or be tiny.
       const switched = before.mode !== input.mode;
       const changed = switched || !boxBefore.equals(box);
-      const cut = whole && !this.#isWhole(box, switched ? 40 : 14);
+      // A drawing that was framed for the picture needs more room, for its dimensions: nothing may lie under the buttons.
+      const cut = (whole || (switched && this.#auto)) && !this.#isWhole(box, switched ? 2 : 14);
       const tiny = this.#auto && this.#frame(box, this.rig.goal).height < 0.62 * this.rig.goal.height;
       if ((aroundChanged && this.#auto && !switched) || (changed && (cut || tiny))) this.fit(250);
     }
@@ -174,7 +175,9 @@ export class Viewer {
     if (input.mode === "realistic") return { ...m, top: bars.top + 10, bottom: bars.bottom + 10 };
     if (input.scope === "train") return { ...m, top: m.top + 22, bottom: m.bottom + (input.dimensions ? 24 : 0) };
     if (input.dimensions && input.explode === 0) {
-      m.bottom += view === "side" ? 74 : view === null || view === "iso" ? 22 : 48;
+      // Seen from above, the rows of dimensions stand over the vehicle; otherwise under it.
+      if (view === "top") m.top += 48;
+      else m.bottom += view === "side" ? 74 : view === "front" ? 48 : 22;
       if (view === "front") m.top += 26;
       m.left += 34;
       m.right += 34;
@@ -262,8 +265,11 @@ export class Viewer {
 
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
+    const bars = this.#events.bars();
+    // A saved picture has no buttons on it.
+    const covered = ctx === this.#overlay.getContext("2d") ? bars : { top: 0, bottom: 0 };
     const frame: Frame = {
-      width, height,
+      width, height, free: { left: 12, top: covered.top + 4, right: width - 12, bottom: height - covered.bottom - 4 },
       project: (p) => {
         const v = toWorld(p).project(this.rig.ortho);
         return { x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height };

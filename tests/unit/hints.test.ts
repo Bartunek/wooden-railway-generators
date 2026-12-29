@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ALL_PRESETS, ARCHETYPE_IDS, CATALOG } from "../../shared/catalog.ts";
 import { SOURCES } from "../../shared/compat.ts";
-import { evaluate, evaluateConsist, measure, paramSeverity, paramTicks, snap, type Hint, type Severity } from "../../shared/hints.ts";
+import { evaluate, evaluateConsist, evaluateIn, measure, paramSeverity, paramTicks, snap, type Hint, type Severity } from "../../shared/hints.ts";
 import { createSpec, specFromPreset, validateSpec, type ConsistSpec, type SpecOverrides, type TrainSpec } from "../../shared/spec.ts";
 
 const make = (params: Record<string, number> = {}, options: SpecOverrides["options"] = {}, type: TrainSpec["archetype"] = "boxcar") => {
@@ -334,7 +334,71 @@ it("measure derives the sizes other modules need", () => {
   expect(measure(make({}, { coupler: "none" })).totalLength).toBe(70);
 });
 
+describe("a height the user measured", () => {
+  const known = (magnetHeight: number) => ({ magnetHeight });
+  const height = (couplerHeight: number, measured: number) => {
+    const spec = createSpec("steam", undefined, { params: { couplerHeight, deckHeight: 25, chimneyHeight: 5 } });
+    expect(validateSpec(spec).ok).toBe(true);
+    return { spec, hint: evaluate(spec, known(measured)).find((h) => h.id === "standard:couplerHeight")! };
+  };
+  it("is the reference, however far it is from the estimate", () => {
+    for (const h of [10.5, 13.1, 17]) {
+      const { spec, hint } = height(h, h);
+      expect(hint).toMatchObject({ severity: "match", badge: "As you measured", title: expect.stringMatching(/as you measured/) });
+      expect(evaluate(spec, known(h)).filter((x) => x.fix?.param === "couplerHeight")).toEqual([]);
+      expect(paramTicks("steam", "couplerHeight", spec, known(h)).map((t) => t.value)).toEqual([h]);
+      expect(snap("steam", "couplerHeight", h + 0.1, { spec, known: known(h) }).value).toBe(h);
+    }
+  });
+  it("is what a fix leads to", () => {
+    expect(height(13, 17).hint).toMatchObject({ severity: "warn", fix: { param: "couplerHeight", value: 17 } });
+    expect(height(16.9, 17).hint).toMatchObject({ severity: "near", fix: { value: 17 } });
+    expect(height(13, 17).hint.detail).toMatch(/you measured 17 mm.*For information/);
+  });
+  it("decides which of two vehicles is wrong", () => {
+    const [low, high] = [height(13, 17).spec, height(17, 17).spec];
+    const train = { version: 1 as const, name: "T", vehicles: [low, high] };
+    expect(evaluateConsist(train, known(17)).hints.find((h) => h.id === "coupling-height:0")?.fix).toEqual({ vehicle: 0, param: "couplerHeight", value: 17 });
+    expect(evaluateConsist(train).hints.find((h) => h.id === "coupling-height:0")?.fix).toMatchObject({ vehicle: 1 });
+  });
+});
+
 describe("a coupled train", () => {
+  it("never gets worse by a fix of one vehicle", () => {
+    let seed = 11;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const rank = (s?: Severity) => (s === "bad" ? 2 : s === "warn" ? 1 : 0);
+    const spec = (): TrainSpec => {
+      for (;;) {
+        const id = ARCHETYPE_IDS[Math.floor(random() * ARCHETYPE_IDS.length)]!;
+        const pool = CATALOG[id].params.filter((d) => ["Size", "Running gear", "Coupler"].includes(d.group));
+        const params: Record<string, number> = {};
+        for (let i = 0; i < 4; i++) {
+          const d = pool[Math.floor(random() * pool.length)]!;
+          params[d.key] = Number((d.min + Math.round((random() * (d.max - d.min)) / d.step) * d.step).toFixed(4));
+        }
+        const s = createSpec(id, undefined, { params });
+        if (validateSpec(s).ok) return s;
+      }
+    };
+    const worse = (t: ConsistSpec, index: number, hints: Hint[]) => {
+      const before = evaluateConsist(t).hints;
+      return hints.filter((h) => {
+        if (!h.fix) return false;
+        const vehicles = t.vehicles.map((v, i) => (i === index ? ({ ...v, params: { ...v.params, [h.fix!.param]: h.fix!.value } } as TrainSpec) : v));
+        return evaluateConsist({ ...t, vehicles }).hints.some((x) => rank(x.severity) > rank(before.find((y) => y.id === x.id)?.severity));
+      }).map((h) => h.id);
+    };
+    let alone = 0;
+    for (let n = 0; n < 400; n++) {
+      const t: ConsistSpec = { version: 1, name: "T", vehicles: [spec(), spec(), spec()] };
+      alone += worse(t, 1, evaluate(t.vehicles[1]!)).length;
+      expect(worse(t, 1, evaluateIn(t, 1)), JSON.stringify(t.vehicles.map((v) => v.params))).toEqual([]);
+    }
+    // Looking at the vehicle alone is not enough, or this test would prove nothing.
+    expect(alone).toBeGreaterThan(0);
+  });
+
   const train = (...vehicles: TrainSpec[]): ConsistSpec => ({ version: 1, name: "Test", vehicles });
   const find = (t: ConsistSpec, id: string) => evaluateConsist(t).hints.find((h) => h.id === id);
 

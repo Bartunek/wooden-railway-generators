@@ -8,6 +8,8 @@ export interface Frame {
   project(p: Vec3): { x: number; y: number };
   width: number;
   height: number;
+  /** The part of the picture that no button covers. */
+  free: { left: number; top: number; right: number; bottom: number };
 }
 export interface Label {
   id: string;
@@ -72,14 +74,26 @@ export function drawDims(ctx: CanvasRenderingContext2D, dims: Dim[], frame: Fram
     const wide = ctx.measureText(number).width;
     ctx.font = `450 12.5px ${FONT}`;
     const captionWide = ctx.measureText(d.caption).width + 5;
-    const total = wide + captionWide;
-    let middle = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
-    if (tight || total > span - 18) {
-      // No room between the arrows: past the end that points up or right.
-      const end = dir.x - dir.y > 0 ? q : p;
+    // Between the arrows, past one end or the other, with the caption or without: the first place that is free.
+    const boxAt = (at: { x: number; y: number }, total: number): Label => {
+      const [w, h] = [Math.abs(Math.cos(angle)) * total + Math.abs(Math.sin(angle)) * 18 + 8, Math.abs(Math.sin(angle)) * total + Math.abs(Math.cos(angle)) * 18 + 8];
+      return { id: d.id, param: d.param, x: at.x - w / 2, y: at.y - h / 2, w, h };
+    };
+    const between = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+    const past = (end: { x: number; y: number }, total: number) => {
       const s = end === q ? 1 : -1;
-      middle = { x: end.x + s * dir.x * (total / 2 + 18), y: end.y + s * dir.y * (total / 2 + 18) };
-    }
+      return { x: end.x + s * dir.x * (total / 2 + 18), y: end.y + s * dir.y * (total / 2 + 18) };
+    };
+    // Up or to the right first.
+    const ends = dir.x - dir.y > 0 ? [q, p] : [p, q];
+    const places = [wide + captionWide, wide].flatMap((total) => [
+      ...(!tight && total <= span - 18 ? [{ at: between, total }] : []), ...ends.map((end) => ({ at: past(end, total), total })),
+    ]);
+    const { free } = frame;
+    const fits = (b: Label) => b.x >= free.left && b.y >= free.top && b.x + b.w <= free.right && b.y + b.h <= free.bottom && !labels.some((o) => b.x < o.x + o.w && o.x < b.x + b.w && b.y < o.y + o.h && o.y < b.y + b.h);
+    const chosen = places.find((x) => fits(boxAt(x.at, x.total))) ?? places.at(-1)!;
+    const { at: middle, total } = chosen;
+    const caption = total > wide;
     texts.push(() => {
     ctx.save();
     ctx.translate(middle.x, middle.y);
@@ -91,15 +105,14 @@ export function drawDims(ctx: CanvasRenderingContext2D, dims: Dim[], frame: Fram
     ctx.fillStyle = strong ? INK.strong : INK.text;
     ctx.font = `650 15px ${FONT}`;
     ctx.fillText(number, -total / 2, 1);
-    {
+    if (caption) {
       ctx.fillStyle = strong ? INK.strong : INK.soft;
       ctx.font = `450 12.5px ${FONT}`;
       ctx.fillText(d.caption, -total / 2 + wide + 5, 1.5);
     }
     ctx.restore();
     });
-    const [w, h] = [Math.abs(Math.cos(angle)) * total + Math.abs(Math.sin(angle)) * 18 + 8, Math.abs(Math.sin(angle)) * total + Math.abs(Math.cos(angle)) * 18 + 8];
-    labels.push({ id: d.id, param: d.param, x: middle.x - w / 2, y: middle.y - h / 2, w, h });
+    labels.push(boxAt(middle, total));
   }
   for (const draw of texts) draw();
   return labels;
