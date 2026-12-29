@@ -71,4 +71,9 @@ To add a vehicle type, see [model/archetypes/README.md](model/archetypes/README.
 | `npm run typecheck`, `npm run typecheck:web` | Types |
 | `npm run library`, `npm run thumbs` | Rebuild the design files and the catalogue pictures after changing shapes |
 
+Two test suites need a one-time setup:
+
+- `npx playwright install chromium` downloads the browser for `npm run test:e2e`.
+- `npm run setup:python` downloads Blender's Python packages and a strict 3MF reader for `npm run test:server` (about 1 GB, needs [uv](https://docs.astral.sh/uv/)). Without it, those tests are skipped, and the run says so.
+
 `PORT` changes the server port and `TRAIN_CACHE` the cache folder. The cache (`.cache`) can be deleted at any time while the server is stopped.
