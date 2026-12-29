@@ -38,6 +38,17 @@ test("switching the view keeps the camera and needs no new build", async ({ page
   expect(builds).toBe(0);
 });
 
+test("a view chosen just before another setting is still reached", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Technical", exact: true }).click();
+  const front = page.getByRole("group", { name: "Look from" }).getByRole("button", { name: "Front" });
+  await front.click();
+  await page.getByLabel("Track and tunnel").check();
+  await expect(front).toHaveAttribute("aria-pressed", "true");
+  await page.waitForTimeout(600);
+  await expect(front).toHaveAttribute("aria-pressed", "true");
+});
+
 test("mouse, wheel and keys move the picture", async ({ page }) => {
   await open(page);
   await page.getByRole("button", { name: "Technical", exact: true }).click();

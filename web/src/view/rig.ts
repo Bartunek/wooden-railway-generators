@@ -56,6 +56,11 @@ export class Rig {
     return this.#to !== null;
   }
 
+  /** Where the camera is, or is on its way to. */
+  get goal(): CameraPose {
+    return this.#to ?? this.pose;
+  }
+
   go(to: Partial<CameraPose>, ms: number): void {
     const next = { ...this.pose, ...to };
     if (ms <= 0) {

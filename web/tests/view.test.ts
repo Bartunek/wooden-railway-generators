@@ -106,6 +106,13 @@ describe("camera", () => {
     expect(up.clone().project(rig.ortho).y).toBeCloseTo(1);
     expect(up.clone().project(rig.perspective).y).toBeCloseTo(1);
   });
+  it("remembers where it is going when it is asked to fit halfway", () => {
+    const rig = new Rig();
+    rig.go({ ...VIEWS.front }, 400);
+    rig.tick(performance.now() + 100);
+    expect(rig.pose.elevation).toBeGreaterThan(1);
+    expect(namedView(rig.goal)).toBe("front");
+  });
   it("knows the named views", () => {
     for (const [name, v] of Object.entries(VIEWS)) expect(namedView(v)).toBe(name);
     expect(namedView({ azimuth: -180, elevation: 0 })).toBe("side");

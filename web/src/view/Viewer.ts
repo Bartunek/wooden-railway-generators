@@ -131,7 +131,7 @@ export class Viewer {
     return box;
   }
 
-  fit(ms: number, view: { azimuth: number; elevation: number } = this.rig.pose): void {
+  fit(ms: number, view: { azimuth: number; elevation: number } = this.rig.goal): void {
     const box = this.box();
     if (!box) return;
     this.rig.go(this.rig.frame(box, view, this.#width, this.#height, this.#margin(namedView(view)), this.input!.mode === "realistic"), ms);
@@ -152,7 +152,7 @@ export class Viewer {
       m.left += 34;
       m.right += 34;
     }
-    if (input.clearance && view === "front") m.right += 84;
+    if (input.clearance && view === "front") m.right += 96;
     return m;
   }
 
@@ -261,7 +261,10 @@ export class Viewer {
     drawNote(ctx, `${COMPAT.topAboveGrooveFloor.nominal} safe height`, safe.x + 8, safe.y + (room ? 0 : 8), "#2f6b46");
     if (view === "front") {
       const track = frame.project([0, 20, -9]);
-      drawNote(ctx, "wooden track, 40 wide", track.x + 34, track.y - 6, "#7c5526");
+      const wall = frame.project([0, half, COMPAT.topAboveGrooveFloor.nominal / 2 + 4]);
+      drawNote(ctx, `${half} each side,`, wall.x + 8, wall.y, "#2f6b46");
+      drawNote(ctx, "one published tunnel", wall.x + 8, wall.y + 16, "#2f6b46");
+      drawNote(ctx, `wooden track, ${COMPAT.trackWidth.nominal} wide`, track.x + 34, track.y - 6, "#7c5526");
     }
   }
 
