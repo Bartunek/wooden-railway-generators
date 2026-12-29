@@ -13,3 +13,8 @@ Requests with a foreign Origin or a Host other than localhost/127.0.0.1 are refu
 - `POST /api/export` `{spec, target, options?}` -> the file, with Content-Disposition; warnings, if any, URL-encoded JSON array in `X-Export-Warnings`.
   Targets: `print-3mf`, `print-stl` (zip), `step`, `cnc-profiles` (zip of DXF + SVG), `cnc-layers` (zip, stacked sheets), `cnc-lathe` (zip), `blender` (zip), `solidcraft` (.sc), `glb`.
 - `POST /api/export-train` `{consist, target, options?}` -> zip holding one export per different vehicle, with quantities in a README.
+
+## How web/ and server/ fit together
+- The web build goes to `dist/web` (`npm run build`). `server/index.ts` serves it when that folder exists, with `index.html` for unknown non-API paths.
+- `npm start` = `npm run build && node server/index.ts`. The server prints one line with its URL. `npm run dev` (web/dev.ts) runs `node server/index.ts` and Vite together.
+- `PORT` changes the server port (default 5174).
