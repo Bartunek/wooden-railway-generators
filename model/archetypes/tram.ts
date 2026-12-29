@@ -95,12 +95,12 @@ function pickup(b: Builder, bow: boolean, lantern: boolean): void {
   // The pole ends inside a round head: a bare end would be a sharp edge
   b.derive("headRadius", "min(1.5 mm, 0.45 * pickupHeight)", "Radius of the pole's round head");
   const head = "pickupTop - headRadius";
-  b.derive("poleLean", `max(0.1 mm, ${head} - (${step}))`, "How far the pole leans to the rear: 45 degrees");
-  // Half the width of the pole, measured level: 2.2 mm across
-  const half45 = "1.55 mm";
+  b.derive("poleLean", `max(0.8 mm, ${head} - (${step}))`, "How far the pole leans to the rear: 45 degrees");
+  // The pole is 2.2 mm across: 1.556 mm to each side measured level, and 0.778 mm each way at its square end
+  const [level, square] = ["1.556 mm", "0.778 mm"];
   b.prism(PICKUP, { body: PICKUP }, {
     plane: "XZ", span: [`-${half}`, half],
-    points: [["-4 mm", "pickupFoot"], ["4 mm", "pickupFoot"], ["4 mm", step], [`0.6 mm + ${half45}`, step], [`0.6 mm + ${half45} - poleLean`, `${step} + poleLean`], [`0.6 mm - ${half45} - poleLean`, `${step} + poleLean`], [`0.6 mm - ${half45}`, step], ["-4 mm", step]],
+    points: [["-4 mm", "pickupFoot"], ["4 mm", "pickupFoot"], ["4 mm", step], [`0.6 mm + ${level}`, step], [`0.6 mm - poleLean + ${square}`, `${step} + poleLean + ${square}`], [`0.6 mm - poleLean - ${square}`, `${step} + poleLean - ${square}`], [`0.6 mm - ${level}`, step], ["-4 mm", step]],
   });
   const knob = "Pickup head";
   b.cylinder(knob, { body: knob }, { base: ["0.6 mm - poleLean", `-${half}`, head], axis: "Y", r: "headRadius", h: "pickupThickness" });

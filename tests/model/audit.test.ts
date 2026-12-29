@@ -34,7 +34,7 @@ describe.concurrent("sound shapes", () => {
     ["wood level with a very low tender", () => make("tender", "tender-old-copper", { height: 31, loadHeight: 0 })],
     ["wood in a long low tender", () => make("tender", "tender-old-copper", { bodyLength: 155.5, height: 38, deckHeight: 29.1, loadHeight: 2 })],
     ...[[10, 80, 11], [12, 82, 11]].map(([cornerRadius, windscreenAngle, windowHeight]): [string, () => TrainSpec] => [`electric ${cornerRadius}/${windscreenAngle}/${windowHeight}`, () => make("electric", undefined, { cornerRadius: cornerRadius!, windscreenAngle: windscreenAngle!, windowHeight: windowHeight! })]),
-    ...[[8, 80, 12.5], [12, 82, 12]].map(([cornerRadius, windscreenAngle, windowHeight]): [string, () => TrainSpec] => [`tram ${cornerRadius}/${windscreenAngle}/${windowHeight}`, () => make("tram", undefined, { height: 46, cornerRadius: cornerRadius!, windscreenAngle: windscreenAngle!, windowHeight: windowHeight! })]),
+    ...[[8, 80, 12.5], [12, 82, 12]].map(([cornerRadius, windscreenAngle, windowHeight]): [string, () => TrainSpec] => [`tram ${cornerRadius}/${windscreenAngle}/${windowHeight}`, () => make("tram", undefined, { cornerRadius: cornerRadius!, windscreenAngle: windscreenAngle!, windowHeight: windowHeight! })]),
     ["streamliner with a clearance of 0.55", () => make("streamliner", undefined, { printClearance: 0.55 })],
     ["streamliner with a clearance of 0.6", () => make("streamliner", undefined, { printClearance: 0.6 })],
     ["ladders under a wide dome", () => make("tanker", undefined, { domeDiameter: 22 })],
@@ -42,7 +42,7 @@ describe.concurrent("sound shapes", () => {
   ])("%s", async (_, spec) => expect((await check(spec())).problems).toEqual([]));
 
   it("rounds the end of a pole pickup", async () => {
-    for (const pickupHeight of [2.5, 5.5, 12]) expect((await check(make("tram", "tram-riverside", { pickupHeight }), { walls: true })).problems).toEqual([]);
+    for (const pickupHeight of [3, 5.5, 12]) expect((await check(make("tram", "tram-riverside", { pickupHeight }), { walls: true })).problems).toEqual([]);
   });
   it.each([3, 6, 12])("keeps coach doors on the straight sides with corners of %s mm", async (cornerRadius) => {
     const spec = make("coach", undefined, { cornerRadius, bodyLength: 90 });

@@ -535,7 +535,7 @@ const list: Archetype[] = [
       windowHeight: windowHeight(7.5),
       doorWidth: mm("Door width", "Doors", [5, 9, 18], "Width of the doors at both ends."),
       lanternHeight: mm("Roof lantern height", "Roof", [1, 2, 6], "Height of the raised middle part of the roof."),
-      pickupHeight: mm("Current pickup height", "Roof", [2.5, 3, 12], "Height of the pole or bow above the roof."),
+      pickupHeight: mm("Current pickup height", "Roof", [3, 3, 12], "Height of the pole or bow above the roof."),
     },
     options: {
       windowCount: count("Side windows", "Windows", [1, 4, 7], "Windows between the doors."),

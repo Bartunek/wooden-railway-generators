@@ -74,10 +74,10 @@ Local-only git repository in this folder; React; SolidCraft CLI as engine; own s
 
 ## Known limits
 **Couplers touch at the foot of ramps.** By calculation, on a ramp whose hollow has the 198 mm radius from the research, the
-couplers of an ordinary vehicle (90 mm overall, wheelbase 34, magnet centre 13) reach about 0.6 mm into the track top; BRIO's
+couplers of ordinary presets (wheelbase 34, magnet centre 13) reach into the track top: wagons by 0.62 mm, locomotives by 0.73; BRIO's
 loco 33595 clears it by 0.14 by the same formula, because of its wheelbase of 51. Shape alone cannot solve it: even the
 magnet's own lower edge has only 0.56 mm of room, and it needs a 1.2 mm wall and its pocket gap below it. The lower front edge
-is therefore rounded as far as the wall allows (0.9 mm; -0.69 became about -0.6), the defaults stay, and the hint says so.
+is therefore rounded as far as the wall allows (0.9 mm; wagons were at 0.69, locomotives at 0.81), the defaults stay, and the hint says so.
 Decided against, for now:
 - magnet centre 14 instead of 13 (would clear by 0.3): trades coupling on an uncertain number that the owner can measure;
 - wheelbase 51 (0.3): binds in curves, and curves are on every layout;

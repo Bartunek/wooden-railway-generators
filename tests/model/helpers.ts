@@ -78,7 +78,7 @@ const HARD: Partial<Record<ArchetypeId, Narrowed[]>> = {
   diesel: [TIGHT_CORNERS, { noseLength: [0, 3], doubleCab: true }],
   electric: [{ ...TIGHT_CORNERS, windowHeight: [9, 16] }, { pantographs: 2, pantographState: "folded", bodyLength: [45, 60] }],
   streamliner: [{ printClearance: [0.5, 0.6] }, { noseLength: [8, 14], tailLength: [0, 6] }],
-  tram: [{ ...TIGHT_CORNERS, windowHeight: [8, 16] }, { pickup: "pole", pickupHeight: [2.5, 4] }],
+  tram: [{ ...TIGHT_CORNERS, windowHeight: [8, 16] }, { pickup: "pole", pickupHeight: [3, 4.5] }],
   tender: [{ load: "wood", loadHeight: [0, 3], height: [27, 36] }, { load: "coal", loadHeight: [0, 3], height: [27, 36] }],
   flat: [{ couplerHeight: [9, 11.5], underbodyHeight: [4, 6] }, { load: "pipes", loadHeight: [3, 8] }],
   gondola: [{ load: "gravel", height: [25, 34], wallAngle: [60, 80] }, { load: "barrels", height: [25, 32], cornerRadius: [6, 12] }],
@@ -210,7 +210,7 @@ type Point = [number, number, number];
 /** Parts whose acute edges lie against a neighbour, where nobody can touch them: flush in the nose, or on the deck. */
 const HIDDEN_EDGES = /windscreen|band/i;
 
-/** Outer edges sharper than `limit` degrees, longest first. Short bits below 3 mm in all do not count. */
+/** Outer edges sharper than `limit` degrees, longest first. Short bits below 2 mm in all do not count. */
 export function sharpEdges(data: Buffer, limit = 50): { angle: number; length: number; at: Point }[] {
   const sides = new Map<string, { n: Point; mid: Point; a: Point; b: Point }>();
   const found: { angle: number; length: number; at: Point }[] = [];
@@ -235,7 +235,7 @@ export function sharpEdges(data: Buffer, limit = 50): { angle: number; length: n
       if (angle < limit) found.push({ angle, length: Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), at: a });
     }
   }
-  return found.reduce((sum, e) => sum + e.length, 0) >= 3 ? found.sort((a, b) => b.length - a.length) : [];
+  return found.reduce((sum, e) => sum + e.length, 0) >= 2 ? found.sort((a, b) => b.length - a.length) : [];
 }
 
 /** Least wall across the layers of a print: the app's own MIN_WALL, less the error of a mesh. A nozzle of 0.4 mm needs that. */
