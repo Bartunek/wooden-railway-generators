@@ -6,12 +6,15 @@ import { safeFileName, type ConsistSpec, type TrainSpec } from "../../shared/spe
 import type { BuildService } from "../builds.ts";
 import { ApiError } from "../errors.ts";
 import { zip } from "../zip.ts";
+import { blender } from "./blender.ts";
 import { glb, solidcraft, step } from "./cad.ts";
+import { cncLathe } from "./lathe.ts";
+import { cncLayers } from "./layers.ts";
 import { print3mf, printStl } from "./print.ts";
 import { cncProfiles } from "./profiles.ts";
 import type { Exporter, ExportInfo } from "./types.ts";
 
-const EXPORTERS: Exporter[] = [print3mf, printStl, step, cncProfiles, solidcraft, glb];
+const EXPORTERS: Exporter[] = [print3mf, printStl, step, cncProfiles, cncLayers, cncLathe, blender, solidcraft, glb];
 
 export interface ExportFile {
   name: string;

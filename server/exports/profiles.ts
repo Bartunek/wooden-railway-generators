@@ -8,8 +8,8 @@ import { readGlb } from "../glb.ts";
 import { zip, type ZipEntry } from "../zip.ts";
 import { BLUE, GREY, readDxf, RED, writeDxf, writeSvg, type Layer, type P2 } from "./drawing.ts";
 import { hardware, header, SAFETY, text } from "./notes.ts";
-import { FINE, outline } from "./outline.ts";
-import { cancel, made, mm, withFolder, type Exporter } from "./types.ts";
+import { FINE, outline, shadow } from "./outline.ts";
+import { breathe, cancel, made, mm, withFolder, type Exporter } from "./types.ts";
 
 interface View {
   name: "side" | "top" | "front";
@@ -58,15 +58,21 @@ export const cncProfiles: Exporter = {
     const meshes = new Map(readGlb(await readFile(glb)).map((m) => [m.name, m]));
     const files: ZipEntry[] = [];
     const sizes: string[] = [];
-    for (const [i, subject] of subjects.entries())
-      for (const view of VIEWS) {
-        const project = (x: number, y: number, z: number): P2 => [x * view.x[0] + y * view.x[1] + z * view.x[2], x * view.y[0] + y * view.y[1] + z * view.y[2]];
-        const { outer, holes } = outline(subject.bodies.map((b) => meshes.get(b)!), project);
+    for (const view of VIEWS) {
+      const project = (x: number, y: number, z: number): P2 => [x * view.x[0] + y * view.x[1] + z * view.x[2], x * view.y[0] + y * view.y[1] + z * view.y[2]];
+      const shadows = new Map<string, ReturnType<typeof shadow>>();
+      for (const body of new Set(subjects.flatMap((s) => s.bodies))) {
+        shadows.set(body, shadow(meshes.get(body)!, project));
+        await breathe();
+      }
+      for (const [i, subject] of subjects.entries()) {
+        const { outer, holes } = outline(subject.bodies.map((b) => shadows.get(b)!));
         const layers: Layer[] = [{ name: "OUTLINE", color: RED, paths: outer }, { name: "HOLES", color: BLUE, paths: holes }];
         if (options["edges"]) layers.push({ name: "EDGES", color: GREY, paths: readDxf(await readFile(file(i, view), "utf8")).map((e) => e.path) });
         const name = `${subject.name}/${subject.name}-${view.name}`;
         files.push({ name: `${name}.dxf`, data: writeDxf(layers) }, { name: `${name}.svg`, data: writeSvg(layers, `${subject.label}, ${view.name}`) });
       }
+    }
     for (const part of parts) {
       const body = design.bodies.find((b) => b.name === part.body)!;
       sizes.push(`${part.quantity} x ${part.label}: ${[0, 1, 2].map((a) => mm(body.max[a as 0] - body.min[a as 0])).join(" x ")} mm (length x width x height)`);

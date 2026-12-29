@@ -61,3 +61,6 @@ export const made = (design: Design): PartInfo[] => design.plan.parts.filter((p)
 export const bought = (design: Design): PartInfo[] => design.plan.parts.filter((p) => p.purchased);
 
 export const mm = (value: number, digits = 2): string => String(Number(value.toFixed(digits)));
+
+/** Lets the server answer other requests during long calculations. */
+export const breathe = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));

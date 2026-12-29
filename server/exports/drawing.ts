@@ -1,4 +1,4 @@
-/** 2D drawings in mm: reading SolidCraft's sketches and view drawings, and writing DXF and SVG at true scale. */
+/** 2D drawings in mm: reading SolidCraft's view drawings, and writing DXF and SVG at true scale. */
 
 export type P2 = [number, number];
 /** A line, or an arc: `bulge` is the tangent of a quarter of its angle, positive when it turns left. */
@@ -99,7 +99,7 @@ export function bounds(paths: Path[]): { min: P2; max: P2 } {
   };
 }
 
-// ---------------------------------------------------------------- other curves
+// ---------------------------------------------------------------- from polygons
 
 /** Lines and arcs that stay within `tolerance` of closely spaced points on a smooth curve. */
 export function fitArcs(points: P2[], tolerance = 0.003): Segment[] {
@@ -113,6 +113,8 @@ export function fitArcs(points: P2[], tolerance = 0.003): Segment[] {
     const bulge = -Math.tan((Math.PI - Math.atan2(Math.abs(ux * vy - uy * vx), ux * vx + uy * vy)) / 2) * Math.sign(ux * vy - uy * vx);
     const s: Segment = { a, b, bulge: Math.abs(bulge) * chord < tolerance ? 0 : bulge };
     const arc = arcOf(s);
+    // An arc is divided evenly. One long side is a straight line that only looks like part of a very flat arc.
+    if (arc && (j - i < 3 || points.slice(i, j).some((p, k) => distance(p, points[i + k + 1]!) > 0.6 * chord))) return null;
     // Middles count too: three corners always lie on some circle.
     for (let k = i + 0.5; k < j; k += 0.5) {
       const [low, high] = [points[Math.floor(k)]!, points[Math.ceil(k)]!];
@@ -127,8 +129,9 @@ export function fitArcs(points: P2[], tolerance = 0.003): Segment[] {
     let [best, end] = [through(i, i + 1), i + 1];
     for (let j = i + 2; j < points.length; j++) {
       const s = through(i, j);
-      if (!s) break;
-      [best, end] = [s, j];
+      // Two sides are too few to tell an arc.
+      if (!s && j > i + 3) break;
+      if (s) [best, end] = [s, j];
     }
     if (best) out.push(best);
     i = end;
@@ -136,98 +139,14 @@ export function fitArcs(points: P2[], tolerance = 0.003): Segment[] {
   return out;
 }
 
-/** More points between the given ones, on a smooth curve through all of them (Catmull-Rom). */
-function smooth(points: P2[]): P2[] {
-  return points.flatMap((p, i) => {
-    const q = points[i + 1];
-    if (!q) return [p];
-    const [before, after] = [points[i - 1] ?? p, points[i + 2] ?? q];
-    return [0, 0.25, 0.5, 0.75].map((t): P2 => [0, 1].map((k) => {
-      const [v0, v1, v2, v3] = [before[k]!, p[k]!, q[k]!, after[k]!];
-      return v1 + (t * (v2 - v0 + t * (2 * v0 - 5 * v1 + 4 * v2 - v3 + t * (3 * (v1 - v2) + v3 - v0)))) / 2;
-    }) as P2);
-  });
-}
-
-/** Points on a B-spline, rational when there are weights (de Boor). */
-function splinePoints(degree: number, knots: number[], controls: P2[], weights: number[]): P2[] {
-  const points: P2[] = [];
-  const at = (u: number, span: number): P2 => {
-    const d = Array.from({ length: degree + 1 }, (_, j) => {
-      const i = j + span - degree;
-      const w = weights[i] ?? 1;
-      return [controls[i]![0] * w, controls[i]![1] * w, w];
-    });
-    for (let r = 1; r <= degree; r++)
-      for (let j = degree; j >= r; j--) {
-        const i = j + span - degree;
-        const t = (u - knots[i]!) / (knots[i + degree - r + 1]! - knots[i]!);
-        d[j] = d[j]!.map((v, k) => (1 - t) * d[j - 1]![k]! + t * v);
-      }
-    const [x, y, w] = d[degree] as [number, number, number];
-    return [x / w, y / w];
-  };
-  for (let span = degree; span < controls.length; span++) {
-    const [from, to] = [knots[span]!, knots[span + 1]!];
-    if (to - from < 1e-12) continue;
-    const steps = degree === 1 ? 1 : 24;
-    for (let i = points.length ? 1 : 0; i <= steps; i++) points.push(at(from + ((to - from) * i) / steps, span));
-  }
-  return points;
-}
-
-// ---------------------------------------------------------------- SolidCraft sketches in
-
-type SketchCurve =
-  | { type: "line"; construction: boolean; start_at: P2; end_at: P2 }
-  | { type: "arc"; construction: boolean; center_at: P2; radius: number; start_at: P2; end_at: P2 }
-  | { type: "circle"; construction: boolean; center_at: P2; radius: number }
-  | { type: "ellipse"; construction: boolean; center_at: P2; major_at: P2; minor_radius: number }
-  | { type: "spline"; construction: boolean; control: boolean; degree: number; knots: number[]; points_at: P2[]; weights?: number[] | null; periodic: boolean };
+// ---------------------------------------------------------------- DXF in
 
 function arcBetween(centre: P2, radius: number, from: number, sweep: number): Segment[] {
   const parts = Math.abs(sweep) > Math.PI ? 2 : 1;
   const point = (angle: number): P2 => [centre[0] + radius * Math.cos(angle), centre[1] + radius * Math.sin(angle)];
   return Array.from({ length: parts }, (_, i) => ({ a: point(from + (sweep * i) / parts), b: point(from + (sweep * (i + 1)) / parts), bulge: Math.tan(sweep / parts / 4) }));
 }
-function ellipse(centre: P2, major: P2, ratio: number, from: number, sweep: number): Path {
-  const points = Array.from({ length: 145 }, (_, k): P2 => {
-    const t = from + (sweep * k) / 144;
-    return [centre[0] + major[0] * Math.cos(t) - major[1] * ratio * Math.sin(t), centre[1] + major[1] * Math.cos(t) + major[0] * ratio * Math.sin(t)];
-  });
-  return { segments: fitArcs(points), closed: Math.abs(sweep) > 2 * Math.PI - 1e-6 };
-}
 const turn = (from: number, to: number): number => (((to - from) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-
-/** The curves in a reply of `sketch.inspect`. Lines, arcs and circles are exact, the others arcs within 0.003 mm. */
-export function readSketch(reply: unknown): Path[] {
-  const { curves } = reply as { curves: SketchCurve[] };
-  return curves.filter((c) => !c.construction).map((c): Path => {
-    switch (c.type) {
-      case "line": return { closed: false, segments: [{ a: c.start_at, b: c.end_at, bulge: 0 }] };
-      case "circle": return circle(c.center_at, c.radius);
-      case "arc": {
-        const angle = (p: P2) => Math.atan2(p[1] - c.center_at[1], p[0] - c.center_at[0]);
-        const from = angle(c.start_at);
-        const segments = arcBetween(c.center_at, c.radius, from, turn(from, angle(c.end_at)));
-        segments[0]!.a = c.start_at;
-        segments.at(-1)!.b = c.end_at;
-        return { closed: false, segments };
-      }
-      case "ellipse": {
-        const major: P2 = [c.major_at[0] - c.center_at[0], c.major_at[1] - c.center_at[1]];
-        return ellipse(c.center_at, major, c.minor_radius / Math.hypot(...major), 0, 2 * Math.PI);
-      }
-      case "spline":
-        // Fit points lie close together on the curve itself.
-        if (!c.control) return { closed: c.periodic, segments: fitArcs(smooth(c.periodic ? [...c.points_at, c.points_at[0]!] : c.points_at)) };
-        if (!c.periodic) return { closed: false, segments: fitArcs(splinePoints(c.degree, c.knots, c.points_at, c.weights ?? [])) };
-    }
-    throw new Error(`the sketch holds an unexpected curve: ${c.type}`);
-  });
-}
-
-// ---------------------------------------------------------------- DXF in
 
 /** LINE, ARC, CIRCLE and LWPOLYLINE of the ENTITIES section. */
 export function readDxf(text: string): { layer: string; path: Path }[] {
