@@ -210,10 +210,10 @@ type Point = [number, number, number];
 /** Parts whose acute edges lie against a neighbour, where nobody can touch them: flush in the nose, or on the deck. */
 const HIDDEN_EDGES = /windscreen|band/i;
 
-/** Outer edges sharper than `limit` degrees, longest first. Short bits below 2 mm in all do not count. */
+/** Outer edges sharper than `limit` degrees, longest first. Connected edges count together, and bits below 1 mm not at all. */
 export function sharpEdges(data: Buffer, limit = 50): { angle: number; length: number; at: Point }[] {
   const sides = new Map<string, { n: Point; mid: Point; a: Point; b: Point }>();
-  const found: { angle: number; length: number; at: Point }[] = [];
+  const found: { angle: number; length: number; at: Point; ends: string[] }[] = [];
   for (let t = 0; t < data.readUInt32LE(80); t++) {
     const c = [0, 1, 2].map((i) => [0, 4, 8].map((o) => data.readFloatLE(84 + t * 50 + 12 + i * 12 + o)) as Point) as [Point, Point, Point];
     const [u, v] = [c[1], c[2]].map((q) => q.map((e, k) => e - c[0][k]!) as Point) as [Point, Point];
@@ -232,10 +232,21 @@ export function sharpEdges(data: Buffer, limit = 50): { angle: number; length: n
       // Convex where the neighbour falls away behind this face
       if (unit.reduce((sum, e, k) => sum + e * (other.mid[k]! - a[k]!), 0) > -1e-6) continue;
       const angle = 180 - (Math.acos(Math.max(-1, Math.min(1, unit.reduce((sum, e, k) => sum + e * other.n[k]!, 0)))) * 180) / Math.PI;
-      if (angle < limit) found.push({ angle, length: Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), at: a });
+      if (angle < limit) found.push({ angle, length: Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), at: a, ends: [a.join(), b.join()] });
     }
   }
-  return found.reduce((sum, e) => sum + e.length, 0) >= 2 ? found.sort((a, b) => b.length - a.length) : [];
+  const chains: typeof found = [];
+  for (const edge of found) {
+    const joined = chains.filter((c) => c.ends.some((e) => edge.ends.includes(e)));
+    for (const c of joined) {
+      chains.splice(chains.indexOf(c), 1);
+      edge.length += c.length;
+      edge.angle = Math.min(edge.angle, c.angle);
+      edge.ends.push(...c.ends);
+    }
+    chains.push(edge);
+  }
+  return chains.filter((c) => c.length >= 1).sort((a, b) => b.length - a.length);
 }
 
 /** Least wall across the layers of a print: the app's own MIN_WALL, less the error of a mesh. A nozzle of 0.4 mm needs that. */
