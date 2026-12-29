@@ -11,7 +11,6 @@ test("an impossible vehicle and an empty name survive a reload, with everything 
   await page.getByLabel("Train name").fill("Draft");
   // At once: the last edit must not get lost.
   await page.reload();
-  await ready(page);
   await expect(page.getByLabel("Train name")).toHaveValue("Draft");
   expect(await names(page)).toEqual(["Fern", "No name"]);
   await page.locator('[data-vehicle="0"]').click();

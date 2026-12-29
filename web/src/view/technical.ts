@@ -51,6 +51,17 @@ const hatchFragment = /* glsl */ `
 
 const WORLD: Record<"x" | "y" | "z", THREE.Vector3> = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 0, -1), z: new THREE.Vector3(0, 1, 0) };
 
+const CAP = new THREE.PlaneGeometry(1200, 1200);
+const makeFill = () => new THREE.ShaderMaterial({
+  vertexShader: fillVertex, fragmentShader: fillFragment, clipping: true, side: THREE.DoubleSide,
+  polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2, uniforms: { color: { value: new THREE.Color() }, shade: { value: 1 } },
+});
+const makeHatch = () => new THREE.ShaderMaterial({
+  vertexShader: fillVertex, fragmentShader: hatchFragment, side: THREE.DoubleSide,
+  uniforms: { color: { value: new THREE.Color() }, ink: { value: new THREE.Color("#5f707b") }, slant: { value: 1 }, gap: { value: 8 } },
+  stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp,
+});
+
 interface Node {
   body: BodyModel;
   group: THREE.Group;
@@ -88,6 +99,12 @@ export class TechnicalScene {
   readonly #stencilMaterials: THREE.Material[];
   #vehicles = new Map<string, Vehicle>();
   #extras = new THREE.Group();
+  /**
+   * Materials of models that are gone, for the next ones. Disposing them all would also throw away their shader, and
+   * compiling it again for every new model is slow.
+   */
+  readonly #spareFills: THREE.ShaderMaterial[] = [];
+  readonly #spareHatches: THREE.ShaderMaterial[] = [];
   #cutKey = "";
 
   constructor() {
@@ -106,10 +123,7 @@ export class TechnicalScene {
     const group = new THREE.Group();
     const nodes = v.model.bodies.map((body, i): Node => {
       const part = new THREE.Group();
-      const fill = new THREE.ShaderMaterial({
-        vertexShader: fillVertex, fragmentShader: fillFragment, clipping: true, side: THREE.DoubleSide,
-        polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2, uniforms: { color: { value: new THREE.Color() }, shade: { value: 1 } },
-      });
+      const fill = this.#spareFills.pop() ?? makeFill();
       const mesh = new THREE.Mesh(body.geometry, fill);
       mesh.renderOrder = 1000;
       const edges = lineObject(lineGeometry(body.edges), this.#lines.edge, 2001);
@@ -121,11 +135,8 @@ export class TechnicalScene {
         s.renderOrder = i + 1;
         return s;
       });
-      const cap = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.ShaderMaterial({
-        vertexShader: fillVertex, fragmentShader: hatchFragment, side: THREE.DoubleSide,
-        uniforms: { color: { value: new THREE.Color() }, ink: { value: new THREE.Color("#5f707b") }, slant: { value: i % 2 ? 1 : -1 }, gap: { value: 8 } },
-        stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp,
-      }));
+      const cap = new THREE.Mesh(CAP, this.#spareHatches.pop() ?? makeHatch());
+      cap.material.uniforms["slant"]!.value = i % 2 ? 1 : -1;
       cap.renderOrder = i + 1.5;
       cap.onAfterRender = (renderer) => renderer.clearStencil();
       const cut = lineObject(lineGeometry(new Float32Array(6)), this.#lines.cut, 2002);
@@ -143,9 +154,8 @@ export class TechnicalScene {
     this.#root.remove(v.group);
     for (const n of v.nodes) {
       this.scene.remove(n.cap);
-      n.cap.geometry.dispose();
-      n.cap.material.dispose();
-      n.fill.dispose();
+      this.#spareFills.push(n.fill);
+      this.#spareHatches.push(n.cap.material);
       for (const m of [n.edges, n.outline, n.cut]) m.geometry.dispose();
     }
   }

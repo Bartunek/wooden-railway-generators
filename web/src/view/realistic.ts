@@ -61,6 +61,7 @@ export class RealisticScene {
   readonly #vehicles = new Map<string, Vehicle>();
   readonly #key = new THREE.DirectionalLight();
   readonly #sky = new THREE.DirectionalLight();
+  readonly #seam = new THREE.MeshPhysicalMaterial({ color: "#5d4527", roughness: 1 });
   readonly #bounce = new THREE.HemisphereLight();
   readonly #floor: THREE.Mesh<THREE.CircleGeometry, THREE.MeshPhysicalMaterial>;
   readonly #rooms: Map<MoodName, { sky: THREE.DataTexture; blurred: THREE.WebGLRenderTarget }>;
@@ -102,7 +103,7 @@ export class RealisticScene {
         if (node) this.#drop(node);
         node = { model: v.model, group: new THREE.Group(), meshes: [] };
         for (const body of v.model.bodies) {
-          const mesh = new THREE.Mesh(body.geometry);
+          const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>(body.geometry, []);
           mesh.name = body.name;
           mesh.castShadow = mesh.receiveShadow = true;
           node.group.add(mesh);
@@ -114,18 +115,13 @@ export class RealisticScene {
       const pose = layout.vehicles[i]!.pose;
       node.group.position.set(pose.x, pose.y, 0);
       node.group.rotation.z = pose.angle;
-      const made = new Map<string, THREE.Material[]>();
       for (const [k, m] of node.meshes.entries()) {
         const part = v.model.bodies[k]!.part;
         const color = colorOf(v, m.slot);
         m.mesh.visible = !(input.scope === "vehicle" && input.hidden.has(m.mesh.name));
         if (color === m.color) continue;
         m.color = color;
-        const key = `${part.material}:${color}`;
-        let materials = made.get(key);
-        if (!materials) made.set(key, (materials = realMaterial(part.material, color)));
-        this.#forget(m.mesh);
-        m.mesh.material = materials;
+        m.mesh.material = realMaterial(part.material, color);
       }
     }
     for (const [id, v] of this.#vehicles)
@@ -141,7 +137,7 @@ export class RealisticScene {
         this.scene.remove(this.#track);
         this.#track.traverse((o) => o instanceof THREE.Mesh && (o.geometry as THREE.BufferGeometry).dispose());
       }
-      this.#track = input.track ? trackObject(layout.track, realMaterial("wood", BEECH), new THREE.MeshPhysicalMaterial({ color: "#5d4527", roughness: 1 })) : null;
+      this.#track = input.track ? trackObject(layout.track, realMaterial("wood", BEECH), this.#seam) : null;
       if (this.#track) this.scene.add(this.#track);
     }
     this.setMood(input.mood);
@@ -234,12 +230,8 @@ export class RealisticScene {
     light.target.updateMatrixWorld();
   }
 
-  #forget(mesh: THREE.Mesh): void {
-    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) (m as THREE.Material).dispose();
-  }
   #drop(v: Vehicle): void {
     this.#root.remove(v.group);
-    for (const { mesh } of v.meshes) this.#forget(mesh);
   }
 }
 

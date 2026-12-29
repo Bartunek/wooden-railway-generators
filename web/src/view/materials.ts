@@ -4,8 +4,29 @@ import type { MaterialKind } from "../../../shared/catalog.ts";
 import { looksLike } from "../state/palettes.ts";
 import { woodTextures } from "./textures.ts";
 
-/** One material for side grain, one for end grain. */
+const KEPT = 160;
+const made = new Map<string, THREE.MeshPhysicalMaterial[]>();
+
+/**
+ * One material for side grain, one for end grain. Shared and kept: when the last material of a kind is disposed,
+ * three.js throws its shader away, and compiling that again for every new model takes seconds on a busy computer.
+ */
 export function realMaterial(kind: MaterialKind, color: string): THREE.MeshPhysicalMaterial[] {
+  const key = `${looksLike(kind, color)}:${color.toLowerCase()}`;
+  const found = made.get(key);
+  // The most recently used ones are at the end.
+  if (found) made.delete(key);
+  const materials = found ?? makeMaterial(kind, color);
+  made.set(key, materials);
+  if (made.size > KEPT) {
+    const [oldest, list] = made.entries().next().value!;
+    made.delete(oldest);
+    for (const m of list) m.dispose();
+  }
+  return materials;
+}
+
+function makeMaterial(kind: MaterialKind, color: string): THREE.MeshPhysicalMaterial[] {
   const base = new THREE.Color(color);
   const t = woodTextures();
   const same = (o: THREE.MeshPhysicalMaterialParameters) => {

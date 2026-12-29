@@ -23,7 +23,7 @@ export function Strip({ thumbs }: { thumbs: Record<string, string> }) {
   }, [selected, ids]);
   const possible = train.vehicles.every((v) => check(v).issues.length === 0);
   const report = possible ? evaluateConsist(train) : null;
-  // In a curve the couplers meet at an angle, so the same train covers a little more track.
+  // In a curve the couplers meet at an angle, so the same train covers a different length of track.
   const curved = report && scope === "train" && shape !== "straight" ? layOut(train.vehicles, shape).length : null;
   const move = (to: number) => app.change((d) => doc.moveVehicle(d, d.selected, to));
   const coupling = (i: number) => {
@@ -59,7 +59,7 @@ export function Strip({ thumbs }: { thumbs: Record<string, string> }) {
         <li><button type="button" className="add-vehicle" disabled={train.vehicles.length >= MAX_VEHICLES} onClick={() => { app.change((d) => doc.duplicateVehicle(d, d.selected)); app.setView({ scope: "train" }); }}><Icon name="copy" /><span>Duplicate</span></button></li>
       </ol>
       <div className="strip-tools">
-        <span className="train-length">{report ? `${showSize(curved ?? report.totalLength)} mm` : ""}{curved !== null && <small>of track in this curve</small>}<small>{train.vehicles.length} of {MAX_VEHICLES} vehicles</small></span>
+        <span className="train-length">{report ? `${showSize(report.totalLength)} mm` : ""}{curved !== null && <small>{showSize(curved)} mm of track in this curve</small>}<small>{train.vehicles.length} of {MAX_VEHICLES} vehicles</small></span>
         <div role="group" aria-label="Selected vehicle">
           <button type="button" className="icon-button" disabled={selected === 0} title="Move forward" aria-label="Move forward in the train" onClick={() => move(selected - 1)}><Icon name="left" /></button>
           <button type="button" className="icon-button" disabled={selected === train.vehicles.length - 1} title="Move back" aria-label="Move back in the train" onClick={() => move(selected + 1)}><Icon name="right" /></button>

@@ -1,3 +1,5 @@
+import { specFromPreset } from "../../shared/spec.ts";
+import { layOut } from "../../web/src/view/layout.ts";
 import { expect, names, number, open, ready, setNumber, test } from "./helpers.ts";
 
 const state = (page: Parameters<typeof number>[0], key: string) => page.locator(`#param-${key} .state`);
@@ -28,13 +30,14 @@ test("a vehicle without a coupler says so, and settings without effect are off",
   await expect(number(page, "couplerHeight")).toBeEnabled();
 });
 
-test("the train covers a little more track in a curve", async ({ page }) => {
+test("the train shows its length, and how much track it covers in a curve", async ({ page }) => {
   await open(page);
   await page.locator('[data-add="boxcar-orchard"]').click();
   await expect(page.locator(".train-length")).toContainText("181 mm");
   await page.getByRole("button", { name: "Small curve" }).click();
-  await expect(page.locator(".train-length")).toContainText("of track in this curve");
-  expect(parseFloat(await page.locator(".train-length").innerText())).toBeGreaterThan(181);
+  await expect(page.locator(".train-length")).toContainText("181 mm");
+  const vehicles = ["steam-fern", "boxcar-orchard"].map(specFromPreset);
+  await expect(page.locator(".train-length")).toContainText(`${Number(layOut(vehicles, "small").length.toFixed(1))} mm of track in this curve`);
 });
 
 test("a long name leaves the buttons of a message in place", async ({ page }) => {
@@ -69,7 +72,7 @@ test("the title block has room for every type, and names the model that is drawn
   // A long wait counts its seconds.
   await expect(page.locator(".working")).toContainText(/, \d+ s/);
   go();
-  await expect(page.locator(".title-block")).toContainText("102 × 36 × 49");
+  await expect(page.locator(".title-block")).toContainText("102 × 36 × 49", { timeout: 60_000 });
 });
 
 test("a long first wait is honest about it", async ({ page }) => {
