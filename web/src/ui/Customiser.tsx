@@ -54,7 +54,7 @@ function Group({ group, spec, start, check }: { group: ReturnType<typeof groupsO
   return (
     <details className="group" open>
       <summary>{group.name}<Icon name="chevron" size={16} /></summary>
-      {group.options.filter(shows).map((o) => <OptionRow key={o.key} def={o} spec={spec} issues={check.issues} />)}
+      {group.options.filter(shows).map((o) => <OptionRow key={o.key} def={o} spec={spec} hints={check.hints} issues={check.issues} />)}
       {group.params.filter(shows).map((p) => <ParamRow key={p.key} def={p} spec={spec} start={start.params[p.key]!} hints={check.hints} issues={check.issues} />)}
       {folded.length > 0 && <button type="button" className="text-button" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Hide" : "Show"} {folded.length} advanced {folded.length === 1 ? "setting" : "settings"}</button>}
     </details>

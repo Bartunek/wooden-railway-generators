@@ -13,7 +13,7 @@ import { applyPalette, PALETTES } from "../src/state/palettes.ts";
 import { groupsOf } from "../src/ui/groups.ts";
 import { spreadBadges } from "../src/view/drawDims.ts";
 import { trainDims, vehicleDims } from "../src/view/dims.ts";
-import { endHalfWidth, fillStraights, layOut } from "../src/view/layout.ts";
+import { endHalfWidth, endRounding, fillStraights, layOut } from "../src/view/layout.ts";
 import { namedView, orientation, Rig, VIEWS } from "../src/view/rig.ts";
 import { cutLine } from "../src/view/section.ts";
 import { endOf, trackProfile } from "../src/view/track.ts";
@@ -56,21 +56,19 @@ describe("coupled train", () => {
     const { vehicles, length } = layOut(train, shape);
     const straight = train.reduce((sum, v) => sum + measure(v).totalLength, 0);
     if (shape === "straight") expect(length).toBeCloseTo(straight, 6);
-    else expect(length).toBeGreaterThan(straight);
+    else expect(Math.abs(length - straight)).toBeLessThan(0.03 * straight);
     for (let i = 1; i < train.length; i++) {
       const [a, b] = [vehicles[i - 1]!.pose, vehicles[i]!.pose];
-      const rear = measure(train[i - 1]!).totalLength / 2;
-      const w = endHalfWidth(train[i]!);
-      // The corners of one coupler end, measured from the flat face of the other.
-      const clear = (from: typeof a, reach: number, sign: number, to: typeof a, far: number, w: number) => Math.min(...[-w, w].map((side) => {
-        const [x, y] = [to.x - sign * -far * Math.cos(to.angle) - Math.sin(to.angle) * side - from.x, to.y - sign * -far * Math.sin(to.angle) + Math.cos(to.angle) * side - from.y];
-        return sign * -(x * Math.cos(from.angle) + y * Math.sin(from.angle)) - reach;
-      }));
-      const front = measure(train[i]!).totalLength / 2;
-      const gaps = [clear(a, rear, 1, b, front, w), clear(b, front, -1, a, rear, endHalfWidth(train[i - 1]!))];
-      // One of the two flat faces has the other end wholly on its far side, and just touching it.
-      expect(Math.max(...gaps)).toBeGreaterThan(-1e-4);
-      expect(Math.max(...gaps)).toBeLessThan(0.01);
+      // The rounded rim of an end is a circle at each corner. The closest two must touch, and not overlap.
+      const rim = (pose: typeof a, spec: (typeof train)[number], sign: number) => [-1, 1].map((side) => {
+        const r = endRounding(spec);
+        const p = at(pose, sign * (measure(spec).totalLength / 2 - r));
+        const across = side * (endHalfWidth(spec) - r);
+        return { x: p.x - Math.sin(pose.angle) * across, y: p.y + Math.cos(pose.angle) * across, r };
+      });
+      const gaps = rim(a, train[i - 1]!, -1).flatMap((p) => rim(b, train[i]!, 1).map((q) => Math.hypot(p.x - q.x, p.y - q.y) - p.r - q.r));
+      expect(Math.min(...gaps)).toBeGreaterThan(-1e-3);
+      expect(Math.min(...gaps)).toBeLessThan(0.05);
     }
   });
   it("puts track under every vehicle, in one unbroken line", () => {

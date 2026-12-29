@@ -1,5 +1,6 @@
 /** Where vehicles and track pieces go. Plan view in mm: x forward, y left, like the model. Pure. */
 import { COMPAT, STRAIGHTS } from "../../../shared/compat.ts";
+import { couplerRounding } from "../../../shared/catalog.ts";
 import { measure } from "../../../shared/hints.ts";
 import type { TrainSpec } from "../../../shared/spec.ts";
 
@@ -59,6 +60,9 @@ const along = (pose: Pose, distance: number, side = 0) => ({ x: pose.x + Math.co
 /** Half the width of the flat end of a coupler, or of the body if it has none. */
 export const endHalfWidth = (spec: TrainSpec): number => (spec.options.coupler === "none" ? spec.params.bodyWidth / 2 - spec.params.cornerRadius : measure(spec).couplerHousingDiameter / 2);
 
+/** Rounding of that end's rim. */
+export const endRounding = (spec: TrainSpec): number => (spec.options.coupler === "none" ? 0 : couplerRounding(spec.params.couplerWall));
+
 export interface Placed {
   pose: Pose;
   /** Sideways distance between this vehicle's front magnet and the one it meets, 0 for the first vehicle. */
@@ -83,7 +87,8 @@ export function placeTrain(specs: TrainSpec[], path: Path, lead = 0): Placed[] {
     }
     const previous = specs[i - 1]!;
     const reach = -measure(previous).totalLength / 2;
-    const [w0, w1] = [endHalfWidth(previous), endHalfWidth(spec)];
+    const [r0, r1] = [endRounding(previous), endRounding(spec)];
+    const [w0, w1] = [endHalfWidth(previous) - r0, endHalfWidth(spec) - r1];
     /** How far the front end reaches past the rear end in front of it. */
     const overlap = (t: number) => {
       const pose = poseOn(path, wheelbase, t);
@@ -91,7 +96,7 @@ export function placeTrain(specs: TrainSpec[], path: Path, lead = 0): Placed[] {
       // Two straight-edged shapes are apart as soon as one direction separates them.
       const past = [before.pose.angle, heading, pose.angle].map((angle) => {
         const on = (p: { x: number; y: number }) => p.x * Math.cos(angle) + p.y * Math.sin(angle);
-        return Math.max(on(along(pose, half, w1)), on(along(pose, half, -w1))) - Math.min(on(along(before.pose, reach, w0)), on(along(before.pose, reach, -w0)));
+        return Math.max(on(along(pose, half - r1, w1)), on(along(pose, half - r1, -w1))) + r1 - Math.min(on(along(before.pose, reach + r0, w0)), on(along(before.pose, reach + r0, -w0))) + r0;
       });
       const across = (p: { x: number; y: number }) => p.y * Math.cos(heading) - p.x * Math.sin(heading);
       return { along: Math.min(...past), side: across(along(pose, half)) - across(along(before.pose, reach)) };

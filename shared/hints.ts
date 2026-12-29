@@ -3,10 +3,10 @@
  * Functions here expect a spec that passed validateSpec / validateConsist.
  * Numbers about BRIO come from compat.ts. Thresholds that are this app's own judgement are named constants below.
  */
-import { CATALOG, MAGNET_COVER, MIN_WALL, type ArchetypeId, type ParamDef } from "./catalog.ts";
-import { COMPAT, DOCUMENTED_TRACKS, FACTS, MAGNET_STOCK, STRAIGHTS, aboveTrackTop, type CompatKey, type Confidence, type Quantity, type SourceId } from "./compat.ts";
-import { coupledHalfGap, curveSweep, fluxIndex, grooveClearance, maxWheelbase, rampClearance } from "./geometry.ts";
-import { createSpec, validateSpec, type ConsistSpec, type TrainSpec } from "./spec.ts";
+import { CATALOG, couplerRounding, MAGNET_COVER, MIN_WALL, type ArchetypeId, type ParamDef } from "./catalog.ts";
+import { COMPAT, DOCUMENTED_TRACKS, FACTS, MAGNET_STOCK, STRAIGHTS, type CompatKey, type Confidence, type Quantity, type SourceId } from "./compat.ts";
+import { curveClearance, curveSweep, fluxIndex, grooveClearance, halfJoint, maxWheelbase, slopeRoom, type CurveFit, type HalfJoint } from "./geometry.ts";
+import { createSpec, lowestPoints, undersideProfile, validateSpec, type ConsistSpec, type TrainSpec } from "./spec.ts";
 
 export type Severity = "match" | "near" | "ok" | "warn" | "bad";
 
@@ -19,6 +19,8 @@ export type HintKind = "standard" | "estimate" | "derived" | "common" | "convent
 
 export interface Hint {
   id: string;
+  /** The option it also belongs to. */
+  option?: string;
   /** Always present with match and near. */
   kind?: HintKind;
   /** One or two words for a label next to the value. Present with match and near, and for advice on a value that is ok. */
@@ -55,6 +57,12 @@ const HEIGHT_DIFFERENCE_FINE = 2;
 const GROOVE_CLEARANCE_TOO_LITTLE = 0.1;
 /** A printed axle thicker than the wooden one that snapped in wTrak's child test, with margin. */
 const PRINTED_AXLE = 5;
+/** Bending strength grows with the cube of the diameter: this is twice that of the axle that snapped. */
+const PRINTED_AXLE_LEAST = 4;
+/** Less room than this between coupler or hub and the track top is little for uneven joints. Below TRACK_CLEARANCE nothing is built. */
+const TRACK_MARGIN = 2;
+/** Touching a ramp by this much can lift a wheel half way out of its groove. Less is only worth knowing. */
+const LIFT_TOO_MUCH = COMPAT.grooveDepth.nominal / 2;
 const ANGLES = [15, 30, 45, 60, 75, 90];
 /** Side play and edge rounding that let a longer wheelbase run in tight curves (research, section 8). */
 const SIDE_PLAY = 0.5;
@@ -135,18 +143,30 @@ export function measure(spec: TrainSpec): Measures {
   };
 }
 
-/**
- * Half the gap between the inner corners of two coupled bodies in a curve. The flat coupler ends meet at an angle there,
- * so they touch at their inner edge, which keeps the bodies further apart than touching middles would.
- */
-function bodyHalfGap(spec: TrainSpec, radius: number, out = protrusion(spec)): number {
+/** One side of a coupling in a curve, with the coupler as the model builds it. */
+function joint(spec: TrainSpec, radius: number, out = protrusion(spec)): HalfJoint {
   const p = spec.params;
-  const y = Math.sqrt(Math.max(0, radius ** 2 - (p.wheelbase / 2) ** 2));
-  const alpha = Math.atan2(p.bodyLength / 2 + out, y);
-  const end = measure(spec).couplerHousingDiameter / 2;
-  const pushed = (end * Math.sin(alpha) * (radius - p.bodyWidth / 2)) / (radius - end);
-  return pushed + coupledHalfGap({ radius, wheelbase: p.wheelbase, bodyLength: p.bodyLength, protrusion: out, width: p.bodyWidth, cornerRadius: p.cornerRadius });
+  return halfJoint({
+    radius, wheelbase: p.wheelbase, bodyLength: p.bodyLength, protrusion: out, width: p.bodyWidth, cornerRadius: p.cornerRadius,
+    endHalfWidth: measure(spec).couplerHousingDiameter / 2, endRounding: couplerRounding(p.couplerWall), magnetDepth: magnetDepth(spec),
+  });
 }
+/** The plugged coupler has a closed front, which the magnet lies behind. */
+const magnetDepth = (spec: TrainSpec): number => (spec.options.coupler === "magnet-press" ? MAGNET_COVER : 0);
+
+const curveFits = new Map<string, number>();
+/** Remembered, because it takes a search and most changes do not touch it. */
+function limitOf(fit: CurveFit): number {
+  const key = Object.values(fit).join();
+  let found = curveFits.get(key);
+  if (found === undefined) {
+    if (curveFits.size > 500) curveFits.clear();
+    curveFits.set(key, (found = maxWheelbase(fit)));
+  }
+  return found;
+}
+
+const slopeOf = (spec: TrainSpec) => slopeRoom(undersideProfile(spec).map(({ x, z }): [number, number] => [x, z]), spec.params);
 
 // ---------------------------------------------------------------- ticks and snapping
 
@@ -210,10 +230,10 @@ export function paramTicks(archetype: ArchetypeId, key: string, spec: TrainSpec 
     ticks = [...lengths, ...track];
   } else if (key === "wheelbase")
     ticks = [
-      tick(COMPAT.wheelbaseStrictSmallCurve.nominal, "Fits small curves", "wheelbaseStrictSmallCurve"),
+      tick(COMPAT.wheelbaseStrictSmallCurve.nominal, "Cautious estimate for small curves", "wheelbaseStrictSmallCurve"),
       tick(COMPAT.wheelbase.nominal, "Common in compatible designs", "wheelbase", false),
       tick(COMPAT.wheelbase.max, "Longest seen on a BRIO locomotive", "wheelbase", false),
-      tick(COMPAT.wheelbaseStrictLargeCurve.nominal, "Limit for large curves", "wheelbaseStrictLargeCurve", false),
+      tick(COMPAT.wheelbaseStrictLargeCurve.nominal, "Cautious estimate for large curves", "wheelbaseStrictLargeCurve", false),
     ];
   else if (Object.hasOwn(STANDARDS, key)) {
     const { quantity, kind = kindOf(quantity) } = STANDARDS[key]!;
@@ -241,7 +261,25 @@ const CURVES = [
   { id: "large", label: "large curves", radius: COMPAT.curveLargeRadius },
 ] as const;
 
+/** All hints. A fix is offered only if it settles its hint and makes nothing else worse. */
 export function evaluate(spec: TrainSpec): Hint[] {
+  const hints = collect(spec);
+  return hints.map((h) => {
+    if (!h.fix) return h;
+    const { fix, ...rest } = h;
+    const after = collect({ ...spec, params: { ...spec.params, [fix.param]: fix.value } });
+    const same = after.find((x) => x.id === h.id);
+    const settled = trouble(same) === 0 && same?.severity !== "near";
+    return settled && !anyWorse(hints, after) ? h : rest;
+  });
+}
+
+/** 0 for anything that needs no attention. */
+const trouble = (h: Pick<Hint, "severity"> | undefined): number => (h?.severity === "bad" ? 2 : h?.severity === "warn" ? 1 : 0);
+const anyWorse = (before: Pick<Hint, "id" | "severity">[], after: Pick<Hint, "id" | "severity">[]): boolean =>
+  after.some((x) => trouble(x) > trouble(before.find((y) => y.id === x.id)));
+
+function collect(spec: TrainSpec): Hint[] {
   const p = spec.params;
   const type = CATALOG[spec.archetype];
   const m = measure(spec);
@@ -308,7 +346,7 @@ export function evaluate(spec: TrainSpec): Hint[] {
   add({
     id: "groove-fit", param: "wheelWidth", value: clean(tightest.clearance),
     severity: tightest.clearance < 0 ? "bad" : tightest.clearance <= GROOVE_CLEARANCE_TOO_LITTLE + EPS ? "warn" : "ok",
-    title: tightest.clearance < 0 ? "Wheels do not fit all tracks" : tightest.clearance <= GROOVE_CLEARANCE_TOO_LITTLE + EPS ? "Wheels are very tight in the groove" : "Wheels run freely in the groove",
+    title: tightest.clearance < 0 ? "Wheels do not fit all tracks" : tightest.clearance <= GROOVE_CLEARANCE_TOO_LITTLE + EPS ? "Wheels are very tight in the groove" : "Wheels have room in the groove on straight track",
     detail: `Tightest on ${tightest.label}: ${num(tightest.clearance, 2)} mm on each side. On nominal track: ${num(tracks[0]!.clearance, 2)} mm.`,
     ...grooveFix,
     confidence: "medium", sourceIds: [...new Set(DOCUMENTED_TRACKS.flatMap((t) => t.sources))],
@@ -320,11 +358,13 @@ export function evaluate(spec: TrainSpec): Hint[] {
 
   // Axles
   if (spec.options.assembly === "printed-axle") {
-    const thin = p.axleDiameter <= COMPAT.axleDiameterWood.nominal + EPS;
+    const wood = COMPAT.axleDiameterWood.nominal;
+    const severity = p.axleDiameter < PRINTED_AXLE_LEAST - EPS ? "warn" : p.axleDiameter < PRINTED_AXLE - EPS ? "near" : "ok";
     add({
-      id: "printed-axle", param: "axleDiameter", severity: thin ? "warn" : "ok", value: p.axleDiameter, title: thin ? "Printed axle is too thin" : "Printed axle",
-      detail: `A 3.2 mm birch axle snapped within a minute in a child test and left a sharp point. ${thin ? `Use about ${PRINTED_AXLE} mm, or steel pins.` : "Steel pins are still the stronger choice."}`,
-      ...(thin ? fix("axleDiameter", PRINTED_AXLE) : {}), ...from("axleDiameterWood"),
+      id: "printed-axle", param: "axleDiameter", severity, value: p.axleDiameter, target: PRINTED_AXLE, ...(severity === "near" ? { kind: "common" as const, badge: "A little thin" } : {}),
+      title: { warn: "Printed axle is too thin", near: `Printed axle is thinner than the advised ${PRINTED_AXLE} mm`, ok: "Printed axle is as thick as advised" }[severity],
+      detail: `A ${num(wood)} mm birch axle snapped within a minute in a child test and left a sharp point. By its diameter alone this one is ${num((p.axleDiameter / wood) ** 3)} times as strong in bending; the weakness between printed layers comes on top. ${severity === "ok" ? "No printed axle has been tested, and steel pins are still the stronger choice." : `Use about ${PRINTED_AXLE} mm, or steel pins.`}`,
+      ...(severity === "ok" ? {} : fix("axleDiameter", PRINTED_AXLE)), ...from("axleDiameterWood"),
     });
   } else if (spec.options.assembly === "bought-wheels") {
     add({
@@ -354,25 +394,44 @@ export function evaluate(spec: TrainSpec): Hint[] {
   // Curves
   for (const curve of CURVES) {
     const R = curve.radius.nominal;
-    const limit = maxWheelbase({ radius: R, grooveSpacing: COMPAT.grooveSpacing.nominal, grooveWidth: COMPAT.grooveWidth.nominal, grooveDepth: COMPAT.grooveDepth.nominal, treadWidth: p.wheelWidth, wheelDiameter: p.wheelDiameter });
+    const fitOn = (t: { grooveWidth: number; grooveSpacing: number }, change: Partial<CurveFit> = {}): CurveFit => ({
+      radius: R, grooveSpacing: t.grooveSpacing, grooveWidth: t.grooveWidth, grooveDepth: COMPAT.grooveDepth.nominal,
+      treadWidth: p.wheelWidth, wheelDiameter: p.wheelDiameter, edgeRadius: p.wheelEdgeRadius, gauge: p.gauge, slop: p.axleClearance / p.chassisWidth, ...change,
+    });
+    const clearedWith = (change: Partial<CurveFit> = {}) => DOCUMENTED_TRACKS.filter((t) => curveClearance(fitOn(t, change), p.wheelbase) >= -EPS);
+    const cleared = clearedWith();
+    const all = DOCUMENTED_TRACKS.length;
+    const nominal = DOCUMENTED_TRACKS[0]!;
+    const limit = limitOf(fitOn(nominal));
     const real = COMPAT.wheelbase.max;
-    const fits = p.wheelbase <= limit + EPS;
-    // Up to what BRIO itself uses, real wheels get round although the strict calculation says no, if they are kind to the groove.
-    const inUse = p.wheelbase <= real + EPS;
+    const everywhere = cleared.length === all;
+    const inUse = p.wheelbase <= real + EPS || cleared.includes(nominal);
+    // What the owner can do better.
+    const standardGauge = COMPAT.wheelGauge.nominal;
+    const offGauge = !same(p.gauge, standardGauge) && clearedWith({ gauge: standardGauge }).length > cleared.length;
     const wide = p.wheelWidth > COMPAT.wheelTreadWidth.nominal + EPS;
     const sharp = p.wheelEdgeRadius < COMPAT.wheelEdgeRound.min - EPS;
     const stiff = m.sidePlay < SIDE_PLAY - EPS;
-    const kind = !wide && !sharp && !stiff;
-    const severity: Severity = fits ? (curve.id === "small" && onTick("wheelbase")?.severity === "match" ? "match" : "ok") : !inUse ? "bad" : kind ? "ok" : "warn";
-    const advice = `Keep the tread at ${num(COMPAT.wheelTreadWidth.nominal)} mm or less, round its edges and leave ${SIDE_PLAY} to 1 mm of side play (now ${num(p.wheelWidth, 2)}, ${num(p.wheelEdgeRadius, 2)} and ${num(m.sidePlay, 2)}).`;
+    const severity: Severity = everywhere ? "match" : !inUse ? "bad" : offGauge || wide || sharp || stiff ? "warn" : "ok";
+    const list = (tracks: typeof DOCUMENTED_TRACKS) => tracks.map((t) => t.label).join("; ");
+    const reasons = [offGauge && `set the gauge to ${num(standardGauge)} mm (now ${num(p.gauge, 2)})`, wide && `keep the tread at ${num(COMPAT.wheelTreadWidth.nominal)} mm or less (now ${num(p.wheelWidth, 2)})`,
+      sharp && `round the tread edges (now ${num(p.wheelEdgeRadius, 2)} mm)`, stiff && `leave at least ${SIDE_PLAY} mm of side play (now ${num(m.sidePlay, 2)})`].filter((x) => x !== false);
+    const others = DOCUMENTED_TRACKS.filter((t) => !cleared.includes(t));
     add({
       id: `wheelbase-${curve.id}`, param: "wheelbase", severity, value: p.wheelbase, target: Number.isFinite(limit) ? clean(limit) : p.wheelbase,
-      ...(severity === "match" ? { kind: "derived" as const, badge: "Fits tight curves" } : !fits && severity === "ok" ? { kind: "derived" as const, badge: "Advice" } : {}),
-      title: fits ? `Wheelbase fits ${curve.label}` : severity === "ok" ? `Wheelbase is in the range BRIO uses, but tight in ${curve.label}` : severity === "warn" ? `Wheelbase may bind in ${curve.label}` : `Wheelbase is too long for ${curve.label}`,
-      detail: (Number.isFinite(limit) ? `With this tread, strict geometry allows ${num(limit)} mm on a ${R} mm radius with 6 mm grooves; narrower grooves allow less.` : "The wheels never touch the groove walls on nominal track.")
-        + (fits ? "" : inUse ? ` Reality is kinder: a BRIO locomotive has about ${real} mm. ${advice}` : ` The longest wheelbase seen on a real locomotive is about ${real} mm.`),
-      ...(severity !== "warn" ? (severity === "bad" ? fix("wheelbase", limit, "down") : {}) : wide ? fix("wheelWidth", COMPAT.wheelTreadWidth.nominal) : sharp ? fix("wheelEdgeRadius", COMPAT.wheelEdgeRound.nominal) : fix("chassisWidth", p.gauge - p.hubWidth - SIDE_PLAY, "down")),
-      ...from("wheelbaseStrictSmallCurve", "wheelbase"),
+      ...(everywhere ? { kind: "derived" as const, badge: `Clears ${curve.label}` } : severity === "ok" ? { kind: "derived" as const, badge: "Advice" } : {}),
+      title: everywhere ? `By calculation the wheels clear ${curve.label} on all ${all} documented tracks`
+        : severity === "bad" ? `Wheelbase is too long for ${curve.label}`
+        : severity === "warn" ? `Wheels may bind in ${curve.label}`
+        : `By calculation the wheels clear ${curve.label} on ${cleared.length === 0 ? "none" : cleared.length} of ${all} documented tracks`,
+      detail: [
+        cleared.length > 0 && !everywhere && `Clears: ${list(cleared)}.`, others.length > 0 && `Too tight: ${list(others)}.`,
+        Number.isFinite(limit) && `The longest wheelbase for nominal track comes out at ${num(limit)} mm, with both wheels fixed on their axle.`,
+        !everywhere && (inUse ? `Bought trains commonly have about ${COMPAT.wheelbase.nominal} mm, one has about ${real}, and they run on such tracks, so the estimate is cautious.` : `The longest wheelbase seen on a real locomotive is about ${real} mm.`),
+        reasons.length > 0 && `To help: ${reasons.join(", ")}.`, "A test on your own track decides.",
+      ].filter(Boolean).join(" "),
+      ...(severity === "bad" ? fix("wheelbase", limit, "down") : severity !== "warn" ? {} : offGauge ? fix("gauge", standardGauge) : wide ? fix("wheelWidth", COMPAT.wheelTreadWidth.nominal) : sharp ? fix("wheelEdgeRadius", COMPAT.wheelEdgeRound.nominal) : fix("chassisWidth", p.gauge - p.hubWidth - SIDE_PLAY, "down")),
+      confidence: "medium", sourceIds: [...new Set([...DOCUMENTED_TRACKS.flatMap((t) => t.sources), ...COMPAT.wheelbase.sources])],
     });
 
     const sweep = curveSweep({ radius: R, wheelbase: p.wheelbase, bodyLength: p.bodyLength, totalLength: m.totalLength, width: p.bodyWidth });
@@ -391,11 +450,11 @@ export function evaluate(spec: TrainSpec): Hint[] {
     const y2 = R ** 2 - (p.wheelbase / 2) ** 2;
     add({
       id: `coupler-shift-${curve.id}`, param: "bodyLength", severity: far ? "warn" : "ok", value: clean(sweep.couplerShift), target: most,
-      title: far ? `Couplers swing out in ${curve.label}` : `Couplers stay in reach in ${curve.label}`,
+      title: far ? `Couplers swing far out in ${curve.label}` : `Couplers swing out ${num(sweep.couplerShift)} mm in ${curve.label}`,
       detail: `The magnets move ${num(sweep.couplerShift)} mm sideways from the track. Up to ${most} is comfortable, judging by BRIO's own proportions. A shorter body or longer wheelbase reduces it.`,
       ...(far ? fix("bodyLength", 2 * Math.sqrt((R + most) ** 2 - y2) - 2 * p.couplerProtrusion, "down") : {}), ...from("couplerShiftOnCurve"),
     });
-    const gapWith = (out: number) => 2 * bodyHalfGap(spec, R, out);
+    const gapWith = (out: number) => 2 * joint(spec, R, out).bodyGap;
     const gap = gapWith(p.couplerProtrusion);
     const { step, max } = paramDef(spec.archetype, "couplerProtrusion");
     let enough = p.couplerProtrusion;
@@ -407,14 +466,63 @@ export function evaluate(spec: TrainSpec): Hint[] {
       ...(gap < COMFORTABLE_GAP ? fix("couplerProtrusion", enough) : {}), ...from("couplerProtrusion", curve.id === "small" ? "curveSmallRadius" : "curveLargeRadius"),
     });
   }
-  const clearance = aboveTrackTop(p.underbodyHeight);
-  const crest = rampClearance(p.wheelbase);
+  // Ramps and joints
+  const track = COMPAT.grooveDepth.nominal;
+  const under = undersideProfile(spec);
+  const slope = slopeOf(spec);
+  for (const { id, kind, place } of [{ id: "ramp-crest", kind: "crest", place: "top" }, { id: "ramp-dip", kind: "dip", place: "foot" }] as const) {
+    const room = slope[kind];
+    const { part } = under.find((u) => slopeRoom([[u.x, u.z]], p)[kind] <= room + EPS)!;
+    const touches = room < -EPS;
+    const lifts = -room >= LIFT_TOO_MUCH - EPS;
+    /** The smallest change of one parameter that clears it, if that vehicle can be built. */
+    const clears = (param: string, sign: 1 | -1): number | null => {
+      const { step, min, max } = paramDef(spec.archetype, param);
+      for (let n = Math.floor(p[param]! / step + EPS) + (sign === 1 ? 1 : 0); ; n += sign) {
+        const value = clean(n * step);
+        if (value < min - EPS || value > max + EPS) return null;
+        const changed = { ...spec, params: { ...p, [param]: value } };
+        if (slopeOf(changed)[kind] >= 0) return validateSpec(changed).ok ? value : null;
+      }
+    };
+    const longer = touches ? clears("wheelbase", kind === "dip" ? 1 : -1) : null;
+    const shorter = touches && part === "coupler" ? clears("couplerProtrusion", -1) : null;
+    const higher = touches && part === "coupler" ? clears("couplerHeight", 1) : null;
+    const ways = [longer !== null && `a wheelbase of ${num(longer)} mm`, shorter !== null && `a coupler standing out only ${num(shorter)} mm`,
+      higher !== null && `a magnet centre at ${num(higher)} mm, if your own wagons measure so`].filter((x) => x !== false);
+    add({
+      id, param: part === "coupler" ? "couplerProtrusion" : "wheelbase", severity: lifts ? "warn" : "ok", value: clean(room), target: 0,
+      ...(touches && !lifts ? { kind: "derived" as const, badge: "Advice" } : {}),
+      title: !touches ? `Clears the ${place} of ramps, by calculation` : lifts ? `The ${part} hits the ${place} of ramps` : `The ${part} may brush the track at the ${place} of a steep ramp`,
+      detail: [
+        `By calculation, not tested: where a ramp ${kind === "crest" ? "levels out" : "begins"}, the ${part} ${touches ? `would press ${num(-room, 2)} mm into the track` : `keeps ${num(room, 2)} mm clear of the track`}.`,
+        lifts ? `That can lift wheels out of the groove, which is only ${num(track)} mm deep. As it is, this vehicle suits flat layouts.` : touches && `The groove is ${num(track)} mm deep, so the wheels stay in it.`,
+        touches && (ways.length > 0 ? `This would clear it: ${ways.join(", or ")}.` : `No single change clears it; a shorter vehicle${kind === "dip" ? " with a longer wheelbase" : ""} helps.`),
+      ].filter(Boolean).join(" "),
+      ...(lifts && longer !== null ? { fix: { param: "wheelbase", value: longer } } : {}), ...from("rampCrestRadius"),
+    });
+  }
+  const lowest = lowestPoints(spec);
+  const [what, z, moves] = lowest.coupler !== null && lowest.coupler <= lowest.hub ? ["coupler", lowest.coupler, "couplerHeight"] : ["hubs", lowest.hub, "hubDiameter"];
+  const above = z - track;
+  const little = above < TRACK_MARGIN - EPS;
   add({
-    id: "ramp-crest", param: "wheelbase", severity: crest > clearance + EPS ? "warn" : "ok", value: clean(crest), target: clean(clearance),
-    title: crest > clearance + EPS ? "Chassis touches the top of ramps" : "Clears the top of ramps",
-    detail: `This wheelbase needs ${num(crest)} mm under the chassis at the top of a ramp, and there are ${num(clearance)} mm.`,
-    ...(crest > clearance + EPS ? fix("wheelbase", 2 * Math.sqrt(COMPAT.rampCrestRadius.nominal ** 2 - (COMPAT.rampCrestRadius.nominal - clearance) ** 2), "down") : {}), ...from("rampCrestRadius"),
+    id: "track-clearance", param: moves, severity: little ? "warn" : "ok", value: clean(above), target: TRACK_MARGIN,
+    title: little ? `The ${what} ${what === "hubs" ? "come" : "hangs"} close to the track` : "Coupler and hubs clear level track",
+    detail: `The lowest point of the ${what} is ${num(above, 2)} mm above level track.${little ? ` Track joints are rarely even, so leave at least ${TRACK_MARGIN} mm. That is this app's advice, not a tested figure.` : ""}`,
+    ...(!little ? {} : moves === "couplerHeight" ? fix(moves, p.couplerHeight + TRACK_MARGIN - above, "up") : fix(moves, p.hubDiameter - 2 * (TRACK_MARGIN - above), "down")), confidence: "none", sourceIds: [],
   });
+  if (coupled) {
+    const small = joint(spec, COMPAT.curveSmallRadius.nominal);
+    const large = joint(spec, COMPAT.curveLargeRadius.nominal);
+    const depth = magnetDepth(spec);
+    add({
+      id: "magnet-gap", param: "couplerProtrusion", option: "coupler", severity: "ok", kind: "derived", badge: "Not tested", value: clean(2 * small.magnetGap), target: 2 * depth,
+      title: `Magnets are ${num(2 * small.magnetGap)} mm apart in small curves${depth > 0 ? `, and ${num(2 * depth)} mm on straight track` : ""}`,
+      detail: `Two of these vehicles meet at an angle of ${num((2 * small.angle * 180) / Math.PI, 0)}° in a small curve. Flat couplers then touch only at their inner edge, with the middles of the magnets ${num(2 * small.magnetGap)} mm apart, and ${num(2 * large.magnetGap)} mm in a large curve.${depth > 0 ? ` The closed front adds ${num(depth)} mm for each magnet, so ${num(2 * depth)} mm even on straight track.` : ""} A magnet pulls much less at a distance, and nobody has tested yet whether this holds a train.`,
+      confidence: "none", sourceIds: [],
+    });
+  }
 
   // Overall size
   const top = COMPAT.topAboveGrooveFloor;
@@ -492,7 +600,7 @@ export function evaluate(spec: TrainSpec): Hint[] {
     add({
       id: "magnet-safety", param: "magnetDiameter", severity: loose ? "warn" : "ok", value: clean(fluxIndex(d, t)), target: FACTS.fluxIndexLimitKG2mm2,
       title: loose ? "Lock every magnet plug with its pin" : "Magnets are held by a screw",
-      detail: `Swallowed magnets can cause severe injury. A neodymium magnet of this size is about ${times} times over the toy limit for a loose magnet, so it must never come off. ${loose ? `It sits behind a closed ${MAGNET_COVER} mm front and a plug. Glue alone is not enough: the pin through the plug must be in. A ring magnet with a screw is easier to check. The closed front also keeps coupled magnets ${2 * MAGNET_COVER} mm apart when both are made this way, so they pull less.` : "Check regularly that the screws are tight."} This is not a safety certificate.`,
+      detail: `Swallowed magnets can cause severe injury. A neodymium magnet of this size is about ${times} times over the toy limit for a loose magnet, so it must never come off. ${loose ? `It sits behind a closed ${MAGNET_COVER} mm front and a plug. Glue alone is not enough: the pin through the plug must be in. A ring magnet with a screw is easier to check.` : "Check regularly that the screws are tight."} This is not a safety certificate.`,
       confidence: "high", sourceIds: ["en71-1", "cfr-1262"],
     });
     add({
@@ -537,6 +645,23 @@ export interface ConsistReport {
 
 /** Hints about how the vehicles fit each other. Hints about each vehicle alone come from evaluate(). */
 export function evaluateConsist(train: ConsistSpec): ConsistReport {
+  const report = collectConsist(train);
+  return {
+    ...report,
+    hints: report.hints.map((h) => {
+      if (!h.fix) return h;
+      const { fix, ...rest } = h;
+      const old = train.vehicles[fix.vehicle]!;
+      const changed = { ...old, params: { ...old.params, [fix.param]: fix.value } };
+      if (!validateSpec(changed).ok || anyWorse(collect(old), collect(changed))) return rest;
+      // The vehicle has another neighbour, too.
+      const after = collectConsist({ ...train, vehicles: train.vehicles.map((v, i) => (i === fix.vehicle ? changed : v)) }).hints;
+      return trouble(after.find((x) => x.id === h.id)) === 0 && !anyWorse(report.hints, after) ? h : rest;
+    }),
+  };
+}
+
+function collectConsist(train: ConsistSpec): ConsistReport {
   const { vehicles } = train;
   const hints: ConsistHint[] = [];
   const totalLength = clean(vehicles.reduce((sum, v) => sum + measure(v).totalLength, 0));
@@ -556,27 +681,26 @@ export function evaluateConsist(train: ConsistSpec): ConsistReport {
     const severity: Severity = same(difference, 0) ? "match" : difference <= HEIGHT_DIFFERENCE_FINE + EPS ? "ok" : difference <= half + EPS ? "warn" : "bad";
     const off = Math.abs(a.params.couplerHeight - standard.nominal) > Math.abs(b.params.couplerHeight - standard.nominal) ? i : i + 1;
     const other = vehicles[off === i ? i + 1 : i]!.params.couplerHeight;
-    const moved = { ...vehicles[off]!, params: { ...vehicles[off]!.params, couplerHeight: other } };
     hints.push({
       id: `coupling-height:${i}`, vehicles: pair, param: "couplerHeight", severity, ...(severity === "match" ? { kind: "derived" as const, badge: "Same height" } : {}), value: difference, target: 0,
       title: severity === "match" ? `${names} couple at the same height` : severity === "ok" ? `${names} couple well enough` : severity === "warn" ? `${names} couple weakly` : `${names} miss each other's magnets`,
       detail: `The magnet centres differ by ${num(difference)} mm. Domed couplers tolerate some difference; how much is this app's estimate.`,
-      ...((severity === "warn" || severity === "bad") && validateSpec(moved).ok ? { fix: { vehicle: off, param: "couplerHeight", value: other } } : {}),
+      ...(severity === "warn" || severity === "bad" ? { fix: { vehicle: off, param: "couplerHeight", value: other } } : {}),
       confidence: "low", sourceIds: ["dshr"],
     });
 
-    const halfGap = (v: TrainSpec) => bodyHalfGap(v, R);
+    const [front, rear] = [joint(a, R), joint(b, R)];
     const shift = (v: TrainSpec) => curveSweep({ radius: R, wheelbase: v.params.wheelbase, bodyLength: v.params.bodyLength, totalLength: measure(v).totalLength, width: v.params.bodyWidth }).couplerShift;
-    const gap = halfGap(a) + halfGap(b);
+    const gap = front.bodyGap + rear.bodyGap;
     hints.push({
       id: `coupled-gap:${i}`, vehicles: pair, param: "couplerProtrusion", severity: gap < 0 ? "bad" : gap < COMFORTABLE_GAP ? "warn" : "ok", value: clean(gap), target: COMFORTABLE_GAP,
       title: gap < 0 ? `${names} collide in small curves` : gap < COMFORTABLE_GAP ? `${names} nearly touch in small curves` : `${names} stay apart in small curves`,
-      detail: `Their inner corners are ${gap < 0 ? `${num(-gap)} mm into each other` : `${num(gap)} mm apart`} on the small curve.`, confidence: "medium", sourceIds: COMPAT.curveSmallRadius.sources,
+      detail: `Their inner corners are ${gap < 0 ? `${num(-gap)} mm into each other` : `${num(gap)} mm apart`} on the small curve. Their magnets are ${num(front.magnetGap + rear.magnetGap)} mm apart there; how well they hold at that distance has not been tested.`, confidence: "medium", sourceIds: COMPAT.curveSmallRadius.sources,
     });
     const apart = Math.abs(shift(a) - shift(b));
     hints.push({
       id: `coupled-shift:${i}`, vehicles: pair, param: "bodyLength", severity: apart > half + EPS ? "warn" : "ok", value: clean(apart), target: half,
-      title: apart > half + EPS ? `${names} may uncouple in small curves` : `${names} stay in line in small curves`,
+      title: apart > half + EPS ? `${names} may uncouple in small curves` : `${names} swing out about equally in small curves`,
       detail: `In a small curve their magnets sit ${num(apart)} mm apart sideways. Vehicles of similar length and wheelbase follow each other best.`, confidence: "low", sourceIds: ["research"],
     });
   }

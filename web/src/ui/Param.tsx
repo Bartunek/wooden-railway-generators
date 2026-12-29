@@ -150,7 +150,7 @@ export function ParamRow({ def, spec, start, hints, issues }: { def: ParamDef; s
   );
 }
 
-export function OptionRow({ def, spec, issues }: { def: OptionDef; spec: TrainSpec; issues: SpecIssue[] }) {
+export function OptionRow({ def, spec, hints, issues }: { def: OptionDef; spec: TrainSpec; hints: Hint[]; issues: SpecIssue[] }) {
   const id = useId();
   const value = spec.options[def.key]!;
   const put = (next: string | number | boolean) => app.change((d) => doc.setOption(d, d.selected, def.key, next));
@@ -172,6 +172,7 @@ export function OptionRow({ def, spec, issues }: { def: OptionDef; spec: TrainSp
         {def.type === "enum" && <select id={id} disabled={unused !== null} value={String(value)} onChange={(e) => put(e.target.value)}>{def.values.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}</select>}
       </div>
       {unused && <p className="help">{unused}</p>}
+      {hints.filter((h) => h.option === def.key).map((h) => <div key={h.id} className="note plain"><Icon name="ruler" size={16} /><p>{h.title}. {h.badge}.</p></div>)}
       {problems.map((i) => <IssueNote key={i.message} spec={spec} issue={i} />)}
     </div>
   );

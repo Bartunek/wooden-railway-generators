@@ -8,7 +8,7 @@ export function whyUnused(spec: TrainSpec, key: string): string | null {
   switch (key) {
     case "spokeCount": return o.wheelStyle === "spoked" ? null : "Only spoked wheels have spokes.";
     case "chimneyFlareAngle": return o["chimneyStyle"] === "flared" ? null : "Only a flared chimney uses this.";
-    case "domeHeight": return o["domes"] === 0 ? "There are no domes." : null;
+    case "domeDiameter": case "domeHeight": return o["domes"] === 0 ? "There are no domes." : null;
     case "exhaustHeight": case "exhaustDiameter": return o["exhaust"] === false ? "There is no exhaust." : null;
     case "fanHeight": return o["roofFans"] === 0 ? "There are no roof fans." : null;
     case "pantographHeight": return o["pantographs"] === 0 ? "There is no pantograph." : o["pantographState"] === "folded" ? "A folded pantograph lies flat." : null;
@@ -18,7 +18,12 @@ export function whyUnused(spec: TrainSpec, key: string): string | null {
     case "clerestoryHeight": return o["clerestory"] === false ? "There is no raised roof." : null;
     case "roofWalkHeight": return o["roofWalk"] === false ? "There is no roof walk." : null;
     case "stakeDiameter": return o["stakesPerSide"] === 0 ? "There are no stakes." : null;
-    case "loadHeight": case "loadLength": case "loadAngle": return o["load"] === "none" ? "There is no load." : null;
+    case "ribDepth": return o["ribs"] === 0 ? "There are no ribs." : null;
+    case "doorWidth": return o["doors"] === false ? "There are no doors." : null;
+    // A flat wagon only reaches this height with its stakes.
+    case "height": return spec.archetype === "flat" && o["stakesPerSide"] === 0 ? "Without stakes, only the deck and the load decide the height." : null;
+    case "loadAngle": return o["load"] === "none" ? "There is no load." : o["load"] === "wood" ? "Only a heap of coal has slopes." : null;
+    case "loadHeight": case "loadLength": return o["load"] === "none" ? "There is no load." : null;
     default: return null;
   }
 }

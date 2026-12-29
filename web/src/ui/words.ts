@@ -15,7 +15,7 @@ export const SEVERITY: Record<Severity, { icon: IconName; word: string }> = {
 export const toneOf = (hint: Pick<Hint, "severity" | "kind">): string => (hint.severity === "match" && hint.kind !== "standard") || (hint.severity === "ok" && hint.kind) ? "plain" : hint.severity;
 
 export const VERDICT: Record<Verdict, { icon: IconName; word: string; state: Severity }> = {
-  fits: { icon: "ok", word: "Fits bought track", state: "match" },
+  fits: { icon: "ok", word: "Should fit bought track", state: "match" },
   warn: { icon: "warn", word: "Check before making", state: "warn" },
   bad: { icon: "bad", word: "Will not fit", state: "bad" },
   impossible: { icon: "bad", word: "Cannot be built", state: "bad" },

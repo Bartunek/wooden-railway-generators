@@ -1,31 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { coupledHalfGap, curveSweep, fluxIndex, grooveClearance, maxWheelbase, rampClearance } from "../../shared/geometry.ts";
+import { curveClearance, curveSweep, fluxIndex, grooveClearance, halfJoint, maxWheelbase, slopeRoom } from "../../shared/geometry.ts";
 
-const track = { grooveWidth: 6, grooveDepth: 3, wheelDiameter: 20.4 };
+/** The default wheel: rounded edges, a 3 mm pin in a 3.4 mm bore that is 20 mm long. */
+const wheel = { radius: 110, grooveDepth: 3, treadWidth: 3.5, wheelDiameter: 20.4, edgeRadius: 0.8, gauge: 25.5, slop: 0.4 / 20 };
+const on = (grooveWidth: number, grooveSpacing: number, more: object = {}) => ({ ...wheel, grooveWidth, grooveSpacing, ...more });
 
-describe("strict wheelbase on a curve", () => {
-  it("reproduces the research example (33.6 small, 65 large) to within its small-angle approximation", () => {
-    const small = maxWheelbase({ ...track, radius: 110, grooveSpacing: 26, treadWidth: 3.5 });
-    const large = maxWheelbase({ ...track, radius: 202, grooveSpacing: 26, treadWidth: 3.5 });
-    expect(small).toBeGreaterThan(33.6);
-    expect(small).toBeLessThan(35);
-    expect(large).toBeGreaterThan(65);
-    expect(large).toBeLessThan(68);
+describe("wheelbase on a curve, with wheels fixed on their axle", () => {
+  it.each([[6, 25.5, 41.5], [6, 26, 34.8], [5.5, 24.5, 24.7], [5.23, 25.53, 30.5]])("agrees with the independent audit: groove %d, spacing %d: %d mm", (width, spacing, expected) => {
+    expect(Math.abs(maxWheelbase(on(width, spacing)) - expected)).toBeLessThan(0.5);
   });
-  it("satisfies the fit equation at the limit", () => {
-    const L = maxWheelbase({ ...track, radius: 110, grooveSpacing: 25.5, treadWidth: 3 });
-    const theta = Math.asin(L / (2 * (110 - 25.5 / 2)));
-    const c = Math.sqrt(10.2 ** 2 - 7.2 ** 2);
-    expect(3 * Math.cos(theta) + 2 * c * Math.sin(theta)).toBeCloseTo(6, 9);
+  // The "rigid" ends of the table in section 8 of the research: sharp wheels, no play in the bore.
+  it.each([[6, 26, 3, 33, 62], [6, 26, 3.5, 27, 50], [6, 26, 4, 20, 39], [5.23, 25.53, 3, 29, 55], [5.23, 25.53, 3.5, 23, 43], [5.5, 24.5, 3.5, 17, 31]])("reproduces the research table: %d / %d, tread %d", (width, spacing, treadWidth, small, large) => {
+    const sharp = { treadWidth, edgeRadius: 0, slop: 0 };
+    expect(Math.abs(maxWheelbase(on(width, spacing, sharp)) - small)).toBeLessThan(1);
+    expect(Math.abs(maxWheelbase(on(width, spacing, { ...sharp, radius: 202 })) - large)).toBeLessThan(1);
   });
-  it("is zero when the tread fills the groove and unlimited for a tiny contact patch", () => {
-    expect(maxWheelbase({ ...track, radius: 110, grooveSpacing: 26, treadWidth: 6 })).toBe(0);
-    expect(maxWheelbase({ grooveWidth: 6, grooveDepth: 0.01, wheelDiameter: 20, radius: 110, grooveSpacing: 26, treadWidth: 3 })).toBe(Infinity);
+  it("sees a wrong gauge, which wheels that slide on their axle would hide", () => {
+    expect(maxWheelbase(on(6, 25.5, { gauge: 24.5 }))).toBeLessThan(34);
+    expect(curveClearance(on(6, 25.5, { gauge: 24.5, slop: 0.4 / 19 }), 34)).toBeLessThan(0);
   });
-  it("shrinks with a wider tread and grows with radius", () => {
-    const f = (radius: number, treadWidth: number) => maxWheelbase({ ...track, radius, grooveSpacing: 25.5, treadWidth });
-    expect(f(110, 3)).toBeGreaterThan(f(110, 3.5));
-    expect(f(202, 3.5)).toBeGreaterThan(f(110, 3.5));
+  it("has no room exactly at the limit, and is zero when the tread fills the groove", () => {
+    expect(curveClearance(on(6, 25.5), maxWheelbase(on(6, 25.5)))).toBeCloseTo(0, 5);
+    expect(maxWheelbase(on(6, 26, { treadWidth: 6 }))).toBe(0);
+  });
+  it("shrinks with a wider tread and grows with radius, rounder edges and play", () => {
+    const base = maxWheelbase(on(6, 25.5));
+    expect(maxWheelbase(on(6, 25.5, { treadWidth: 4 }))).toBeLessThan(base);
+    expect(maxWheelbase(on(6, 25.5, { radius: 202 }))).toBeGreaterThan(base);
+    expect(maxWheelbase(on(6, 25.5, { edgeRadius: 0 }))).toBeLessThan(base);
+    expect(maxWheelbase(on(6, 25.5, { slop: 0 }))).toBeLessThan(base);
   });
 });
 
@@ -44,30 +47,45 @@ describe("overhang", () => {
   });
 });
 
-describe("gap between coupled bodies", () => {
-  /** Independent check: place two bodies around the curve and measure the corner distance to the shared radial line. */
-  it("matches a direct construction", () => {
-    const [R, L, B, p, W] = [110, 34, 70, 10, 34];
-    const y = Math.sqrt(R * R - (L / 2) ** 2);
-    const alpha = Math.atan2(B / 2 + p, y);
-    const corner = { x: B / 2, y: y - W / 2 };
-    const angleToLine = alpha - Math.atan2(corner.x, corner.y);
-    const direct = Math.hypot(corner.x, corner.y) * Math.sin(angleToLine);
-    expect(coupledHalfGap({ radius: R, wheelbase: L, bodyLength: B, protrusion: p, width: W, cornerRadius: 0 })).toBeCloseTo(direct, 9);
+describe("a coupling in a curve", () => {
+  // With the rim as the audited model had it.
+  const loco = { radius: 110, wheelbase: 34, bodyLength: 71, protrusion: 10, width: 36, cornerRadius: 3, endHalfWidth: 6.4, endRounding: 0.54, magnetDepth: 0 };
+  it("agrees with the independent audit of two default locomotives", () => {
+    const small = halfJoint(loco);
+    expect((2 * small.angle * 180) / Math.PI).toBeCloseTo(47.8, 1);
+    expect(Math.abs(2 * small.magnetGap - 4.9)).toBeLessThan(0.1);
+    expect(Math.abs(2 * halfJoint({ ...loco, radius: 202 }).magnetGap - 2.6)).toBeLessThan(0.1);
   });
-  it("equals the protrusion on a straight, and rounding corners helps", () => {
-    const v = { radius: 110, wheelbase: 34, bodyLength: 70, protrusion: 8, width: 34, cornerRadius: 0 };
-    expect(coupledHalfGap({ ...v, radius: 1e9 })).toBeCloseTo(8, 5);
-    expect(coupledHalfGap({ ...v, cornerRadius: 5 })).toBeGreaterThan(coupledHalfGap(v));
+  it("keeps everything on its own side of the line where the couplers meet", () => {
+    const { angle } = halfJoint({ ...loco, endRounding: 0 });
+    const y = Math.sqrt(110 ** 2 - 17 ** 2);
+    const corner = [45.5, y - 6.4] as const;
+    expect(corner[1] * Math.sin(angle) - corner[0] * Math.cos(angle)).toBeCloseTo(0, 9);
+  });
+  it("closes on straight track, except for a magnet behind a closed front", () => {
+    const straight = { ...loco, radius: 1e8 };
+    expect(halfJoint(straight).magnetGap).toBeCloseTo(0, 4);
+    expect(halfJoint(straight).bodyGap).toBeCloseTo(10, 4);
+    expect(halfJoint({ ...straight, magnetDepth: 1.2 }).magnetGap).toBeCloseTo(1.2, 4);
+  });
+  it("gives more room with rounder body corners", () => expect(halfJoint({ ...loco, cornerRadius: 8 }).bodyGap).toBeGreaterThan(halfJoint(loco).bodyGap));
+});
+
+describe("ramps", () => {
+  // The research puts the axles on the crest itself; here they ride a wheel's radius higher, which needs a little less.
+  // Section 8 of the research: 45 needs 1.3 mm of underbody clearance at the crest, 51 needs 1.7, 80 needs 4.1.
+  it.each([[45, 1.3], [51, 1.7], [80, 4.1]])("a wheelbase of %d needs %d mm at the crest", (wheelbase, needed) => {
+    expect(Math.abs(slopeRoom([[0, 3 + needed]], { wheelbase, wheelDiameter: 20.4 }).crest)).toBeLessThan(0.2);
+  });
+  it("lets the ends dive at the foot, and the middle rise", () => {
+    const v = { wheelbase: 34, wheelDiameter: 20.4 };
+    expect(slopeRoom([[45.5, 6.6]], v).dip).toBeLessThan(0);
+    expect(slopeRoom([[0, 6.6]], v).dip).toBeGreaterThan(3.6);
+    expect(slopeRoom([[45.5, 6.6]], { ...v, wheelbase: 60 }).dip).toBeGreaterThan(slopeRoom([[45.5, 6.6]], v).dip);
   });
 });
 
 describe("small helpers", () => {
-  it("reproduces the ramp crest figures", () => {
-    expect(Math.abs(rampClearance(45) - 1.3)).toBeLessThan(0.1);
-    expect(Math.abs(rampClearance(51) - 1.7)).toBeLessThan(0.1);
-    expect(Math.abs(rampClearance(80) - 4.1)).toBeLessThan(0.1);
-  });
   it.each([[3, 3, 204], [6, 2, 313], [8, 3, 651], [10, 3, 748]])("flux index of %d x %d is about %d", (d, t, index) => {
     expect(Math.abs(fluxIndex(d, t) - index)).toBeLessThan(1.5);
   });
