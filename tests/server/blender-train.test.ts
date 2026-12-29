@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
@@ -7,10 +7,10 @@ import { buildCommands } from "../../model/index.ts";
 import { exportTrain } from "../../server/exports/index.ts";
 import { measure } from "../../shared/hints.ts";
 import type { TrainSpec } from "../../shared/spec.ts";
-import { root, run, sharedService, spec, tempFolder, unzip } from "./helpers.ts";
+import { run, sharedService, spec, tempFolder, unzip } from "./helpers.ts";
+import { needPython } from "./python.ts";
 
-/** See blender.test.ts for how to set these up. */
-const BLENDERS = ["blender42", "blender53"].map((name) => [name, join(root, ".venv", name, process.platform === "win32" ? "Scripts/python.exe" : "bin/python")] as const);
+const BLENDERS = ["blender42", "blender53"];
 const service = await sharedService();
 const folder = tempFolder();
 
@@ -58,21 +58,24 @@ function check(got: Scene, vehicles: TrainSpec[]): void {
   expect(got.shading.every((s) => s === "OBJECT")).toBe(true);
 }
 
-describe.for(BLENDERS)("%s", ([name, python]) => {
+describe.for(BLENDERS)("%s", (name) => {
   const steam = spec("steam");
   const wagon = spec("boxcar");
   const tender = spec("tender");
-  test.skipIf(!existsSync(python))("two vehicles, one after the other", async () => {
+  test("two vehicles, one after the other", async (context) => {
+    const python = needPython(context, name);
     const at = join(folder, `${name}-two`);
     const [a, b] = await Promise.all([steam, wagon].map(async (v, i) => unpack(join(at, String(i)), (await run(service, v, "blender", { tolerance: 0.1 })).data)));
     check(await scene(python, at, [join(a!, "import_train.py"), join(b!, "import_train.py")]), [steam, wagon]);
   });
-  test.skipIf(!existsSync(python))("the same vehicle twice", async () => {
+  test("the same vehicle twice", async (context) => {
+    const python = needPython(context, name);
     const at = join(folder, `${name}-same`);
     const script = join(unpack(join(at, "a"), (await run(service, steam, "blender", { tolerance: 0.1 })).data), "import_train.py");
     check(await scene(python, at, [script, script]), [steam, steam]);
   });
-  test.skipIf(!existsSync(python))("a train of five with one script", async () => {
+  test("a train of five with one script", async (context) => {
+    const python = needPython(context, name);
     const at = join(folder, `${name}-train`);
     const vehicles = [steam, tender, wagon, spec("tanker"), { ...wagon, name: "Again" }];
     const { data } = await exportTrain(service, { version: 1, name: "Five", vehicles }, "blender", { tolerance: 0.1 });

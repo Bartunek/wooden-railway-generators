@@ -266,17 +266,123 @@ def write_stl(path, triangles):
             file.write(struct.pack("<12fH", *normal, *a, *b, *c, 0))
 
 
+def split_touching(points, triangles):
+    """Separates surfaces that touch along an edge or in a corner, which slicers and printers cannot read.
+
+    An even mesh is made of small cells, and two of them can meet in nothing but an edge. Each side then gets its own copy of
+    the shared corners, moved 0.01 mm into its own material. Returns (points, triangles, corners split, edges still wrong).
+    """
+    ids = {}
+    welded = []
+    renumber = []
+    for p in points:
+        key = (round(p.x, 5), round(p.y, 5), round(p.z, 5))
+        if key not in ids:
+            ids[key] = len(welded)
+            welded.append(Vector(p))
+        renumber.append(ids[key])
+    faces = [tuple(renumber[i] for i in t) for t in triangles]
+    faces = [t for t in faces if len(set(t)) == 3]
+
+    def edges_of(list_of_faces):
+        edges = {}
+        for index, (a, b, c) in enumerate(list_of_faces):
+            for u, v in ((a, b), (b, c), (c, a)):
+                edges.setdefault((u, v) if u < v else (v, u), []).append((index, u < v))
+        return edges
+
+    def wrong(edges):
+        return [e for e, users in edges.items() if len(users) != 2 or users[0][1] == users[1][1]]
+
+    edges = edges_of(faces)
+    # Which two faces belong together at each edge
+    partners = {}
+    for (u, v), users in edges.items():
+        if len(users) == 2:
+            partners[(u, v)] = [(users[0][0], users[1][0])]
+            continue
+        along = [i for i, forward in users if forward]
+        against = [i for i, forward in users if not forward]
+        if len(along) != len(against):
+            return welded, faces, 0, len(wrong(edges))
+        # Going round the edge, material lies between a face that runs against it and the next one that runs along it.
+        axis = (welded[v] - welded[u]).normalized()
+        side = axis.orthogonal().normalized()
+        up = axis.cross(side)
+
+        def angle(face):
+            other = next(i for i in faces[face] if i != u and i != v)
+            d = welded[other] - welded[u]
+            return math.atan2(d.dot(up), d.dot(side))
+
+        pairs = []
+        free = {i: angle(i) for i in along}
+        for i in sorted(against, key=angle):
+            at = angle(i)
+            nearest = min(free, key=lambda j: (free[j] - at) % (2 * math.pi))
+            pairs.append((i, nearest))
+            del free[nearest]
+        partners[(u, v)] = pairs
+
+    # Faces around a corner fall into one or more fans.
+    around = {}
+    for index, face in enumerate(faces):
+        for i in face:
+            around.setdefault(i, []).append(index)
+    result = [list(face) for face in faces]
+    split = 0
+    for corner, users in around.items():
+        group = {i: i for i in users}
+
+        def find(i):
+            while group[i] != i:
+                i = group[i]
+            return i
+
+        for i in users:
+            for other in faces[i]:
+                if other != corner:
+                    for a, b in partners[(corner, other) if corner < other else (other, corner)]:
+                        if a in group and b in group:
+                            group[find(a)] = find(b)
+        fans = {}
+        for i in users:
+            fans.setdefault(find(i), []).append(i)
+        if len(fans) < 2:
+            continue
+        split += 1
+        place = welded[corner].copy()
+        for number, fan in enumerate(fans.values()):
+            outwards = Vector()
+            for i in fan:
+                a, b, c = (welded[k] if k != corner else place for k in faces[i])
+                normal = (b - a).cross(c - a)
+                if normal.length > 0:
+                    outwards += normal.normalized()
+            moved = place - outwards.normalized() * 0.01 if outwards.length > 1e-6 else place + Vector((0.004 * number, 0.003 * number, 0))
+            welded.append(moved)
+            for i in fan:
+                result[i][faces[i].index(corner)] = len(welded) - 1
+    result = [tuple(face) for face in result]
+    return welded, result, split, len(wrong(edges_of(result)))
+
+
 def safe_name(text):
     name = "".join(c if c.isascii() and c.isalnum() else "-" for c in text.lower())
     return "-".join(part for part in name.split("-") if part) or "part"
 
 
 def export_parts(folder, lay_flat=True, only_selected=False):
-    """Writes one STL in mm for each part you make, with all visible modifiers applied. Returns the file paths."""
+    """Writes one STL in mm for each part you make, with all visible modifiers applied.
+
+    Returns (file paths, labels of parts whose touching surfaces were separated, labels of parts that are still not closed).
+    """
     os.makedirs(folder, exist_ok=True)
     graph = bpy.context.evaluated_depsgraph_get()
     to_mm = bpy.context.scene.unit_settings.scale_length * 1000
     paths = []
+    repaired = []
+    broken = []
     used = set()
     several = sum(1 for o in bpy.context.scene.objects if "train_length" in o) > 1
     for obj in bpy.context.scene.objects:
@@ -295,11 +401,15 @@ def export_parts(folder, lay_flat=True, only_selected=False):
         shift = Vector((-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -low[2])) if lay_flat else Vector()
         points = [p + shift for p in points]
         flipped = matrix.determinant() < 0
-        triangles = []
-        for triangle in mesh.loop_triangles:
-            a, b, c = (points[i] for i in triangle.vertices)
-            triangles.append((a, c, b) if flipped else (a, b, c))
+        faces = [tuple(t.vertices) if not flipped else tuple(reversed(t.vertices)) for t in mesh.loop_triangles]
         evaluated.to_mesh_clear()
+        points, faces, split, wrong = split_touching(points, faces)
+        label = obj.get("train_label", obj.name)
+        if wrong:
+            broken.append(label)
+        elif split:
+            repaired.append(label)
+        triangles = [(points[a], points[b], points[c]) for a, b, c in faces]
         name = f"{safe_name(obj.get('train_label', obj.name))}-x{obj.get('train_quantity', 1)}"
         if several and obj.parent is not None:
             name = f"{safe_name(obj.parent.name)}-{name}"
@@ -309,7 +419,7 @@ def export_parts(folder, lay_flat=True, only_selected=False):
         path = os.path.join(folder, f"{name}.stl")
         write_stl(path, triangles)
         paths.append(path)
-    return paths
+    return paths, repaired, broken
 
 
 class TRAIN_OT_export_stl(bpy.types.Operator):
@@ -322,8 +432,13 @@ class TRAIN_OT_export_stl(bpy.types.Operator):
     only_selected: BoolProperty(name="Selected parts only", default=False)
 
     def execute(self, context):
-        paths = export_parts(bpy.path.abspath(self.directory), self.lay_flat, self.only_selected)
-        self.report({"INFO"} if paths else {"WARNING"}, f"{len(paths)} STL files written to {self.directory}")
+        paths, repaired, broken = export_parts(bpy.path.abspath(self.directory), self.lay_flat, self.only_selected)
+        message = f"{len(paths)} STL files written to {self.directory}"
+        if repaired:
+            message += f". Surfaces that touched themselves were separated by 0.01 mm in: {', '.join(repaired)}"
+        if broken:
+            message += f". NOT PRINTABLE AS THEY ARE, the surface has holes or crosses itself: {', '.join(broken)}. Repair them, or undo the last changes"
+        self.report({"INFO"} if paths and not broken else {"WARNING"}, message)
         return {"FINISHED"} if paths else {"CANCELLED"}
 
     def invoke(self, context, event):

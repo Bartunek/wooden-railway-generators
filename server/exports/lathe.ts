@@ -74,7 +74,7 @@ export function findAxis({ positions, normals, indices }: BodyMesh): Turned | nu
 }
 
 /** The fullest half section through the axis: x along the axis from the left end, y is the radius. */
-export function halfProfile(mesh: BodyMesh, { axis, centre }: Turned): { outer: Path[]; holes: Path[]; start: number } {
+function halfProfile(mesh: BodyMesh, { axis, centre }: Turned): { outer: Path[]; holes: Path[]; start: number } {
   const along: Vec3 = [0, 0, 0];
   along[axis] = 1;
   let best: Path[] = [];
@@ -97,11 +97,11 @@ export function halfProfile(mesh: BodyMesh, { axis, centre }: Turned): { outer: 
 }
 
 /** Volume of the turned blank: each corner pair of the profile sweeps a ring (Pappus). */
-export const turnedVolume = (paths: Path[]): number =>
+const turnedVolume = (paths: Path[]): number =>
   2 * Math.PI * paths.reduce((sum, path) => sum + flatten(path, 0.005).reduce((s, [x, y], i, all) => { const [p, q] = all[(i + 1) % all.length]!; return s + ((x * q - p * y) * (y + q)) / 6; }, 0), 0);
 
 /** Where a ring is open: from and to in degrees about the axis, 0 at the first cross direction. Null when it goes all the way round. */
-export function gapOf(mesh: BodyMesh, { axis, centre }: Turned): { from: number; to: number } | null {
+function gapOf(mesh: BodyMesh, { axis, centre }: Turned): { from: number; to: number } | null {
   const along: Vec3 = [0, 0, 0];
   along[axis] = 1;
   const material = Array.from({ length: 360 }, (_, i) => {

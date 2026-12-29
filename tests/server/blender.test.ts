@@ -1,16 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { checkStl } from "../model/helpers.ts";
-import { root, run, sharedService, tempFolder, unzip, VEHICLES } from "./helpers.ts";
+import { run, sharedService, tempFolder, unzip, VEHICLES } from "./helpers.ts";
+import { needPython } from "./python.ts";
 
-/**
- * Real Blender, as the official `bpy` package. Set up once with:
- *   uv venv --python 3.11 .venv/blender42 && uv pip install --python .venv/blender42/Scripts/python.exe bpy==4.2.23
- *   uv venv --python 3.13 .venv/blender53 && uv pip install --python .venv/blender53/Scripts/python.exe bpy==5.3.1
- */
-const BLENDERS = ["blender42", "blender53"].map((name) => [name, join(root, ".venv", name, process.platform === "win32" ? "Scripts/python.exe" : "bin/python")] as const);
+/** Real Blender, as the official `bpy` package. `npm run setup:python` installs it. */
+const BLENDERS = ["blender42", "blender53"];
 const service = await sharedService();
 const folder = tempFolder();
 
@@ -25,8 +22,9 @@ interface Scene {
 }
 const near = (a: number, b: number, tolerance: number, what: string) => expect(Math.abs(a - b), `${what}: ${a} and ${b}`).toBeLessThanOrEqual(tolerance);
 
-describe.for(BLENDERS)("%s", ([name, python]) => {
-  test.skipIf(!existsSync(python)).for(VEHICLES.map(([label, vehicle], i) => [label, vehicle, i] as const))("%s", async ([, vehicle, index]) => {
+describe.for(BLENDERS)("%s", (name) => {
+  test.for(VEHICLES.map(([label, vehicle], i) => [label, vehicle, i] as const))("%s", async ([, vehicle, index], context) => {
+    const python = needPython(context, name);
     const design = await service.design(vehicle);
     const files = unzip((await run(service, vehicle, "blender")).data);
     expect(Object.keys(files).sort()).toEqual(["README.txt", "import_train.py", "model.glb", "train.json"]);

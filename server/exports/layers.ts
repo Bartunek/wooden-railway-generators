@@ -16,7 +16,7 @@ const edgeDistance = (p: P2, [a, b]: [P2, P2]): number => {
 };
 
 /** Up to two places, far apart, where a pin through the whole stack stays inside the material and clear of bores and pockets. */
-export function pinPlaces(layers: Slab[], part: PartInfo, axis: Axis, radius: number): P2[] {
+function pinPlaces(layers: Slab[], part: PartInfo, axis: Axis, radius: number): P2[] {
   const { x, y } = AXES[axis];
   const flat = layers.map(({ outer, holes }) => {
     const polygons = [...outer, ...holes].map((p) => flatten(p, 0.05));

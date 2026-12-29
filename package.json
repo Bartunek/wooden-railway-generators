@@ -20,7 +20,8 @@
     "thumbs": "node web/make-thumbs.ts",
     "typecheck:web": "tsc --noEmit -p web/tsconfig.json",
     "server": "node server/index.ts",
-    "test:server": "vitest run --config tests/server/vitest.config.ts"
+    "test:server": "vitest run --config tests/server/vitest.config.ts",
+    "setup:python": "node tests/server/setup-python.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
@@ -30,7 +31,6 @@
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^6.4.0",
-    "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

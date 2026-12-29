@@ -109,7 +109,7 @@ export function layOut(sizes: { x: number; y: number }[], bed: { x: number; y: n
   return { placed, plates: Math.max(1, top.length), tooLarge };
 }
 
-export interface PrintObject {
+interface PrintObject {
   name: string;
   color: string;
   material: string;

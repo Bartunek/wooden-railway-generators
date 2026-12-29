@@ -37,7 +37,11 @@ describe("who may ask", () => {
     expect((await raw("GET", "/api/health", { Host: "localhost:5174" })).status).toBe(200);
     expect((await raw("GET", "/api/health", { Host: "localhost:5174", Origin: "https://evil.example" })).status).toBe(403);
     expect((await raw("GET", "/api/health", { Host: "localhost:5174", Origin: "null" })).status).toBe(403);
-    expect((await raw("GET", "/api/health", { Host: "localhost:5174", Origin: "http://localhost:5173" })).status).toBe(200);
+    expect((await raw("GET", "/api/health", { Host: "localhost:5174", Origin: "http://localhost:5174" })).status).toBe(200);
+    // Pages on other ports of this computer belong to other programs.
+    for (const Origin of ["http://localhost:5173", "http://127.0.0.1:5174", "https://localhost:5174", "http://localhost"]) expect((await raw("GET", "/api/health", { Host: "localhost:5174", Origin })).status, Origin).toBe(403);
+    expect((await raw("GET", "/api/health", { "Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "no-cors" })).status).toBe(403);
+    expect((await raw("GET", "/api/health", { "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors" })).status).toBe(200);
     expect((await raw("GET", "/api/health", { "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors" })).status).toBe(403);
   });
   test("posts need the JSON type, so a form on another site cannot send them", async () => {
@@ -46,6 +50,14 @@ describe("who may ask", () => {
 });
 
 describe("bad requests", () => {
+  test("odd addresses get an answer, not a crash", async () => {
+    for (const path of ["//", "//x", "///", "//evil.example/", "/?", "/?a=//", "//?x"]) {
+      const { status, text } = await raw("GET", path);
+      expect(status, path).toBeLessThan(500);
+      expect(text, path).not.toMatch(/internal|\.ts/);
+    }
+    expect((await raw("GET", "http://evil.example/api/health")).status).toBe(400);
+  });
   test("answers say what is wrong", async () => {
     expect((await post("/api/build", "{")).status).toBe(400);
     expect((await post("/api/build", "[]")).status).toBe(400);

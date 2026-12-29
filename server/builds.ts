@@ -94,7 +94,7 @@ class Shared<T> {
   }
 }
 
-export interface ServiceOptions {
+interface ServiceOptions {
   cacheDir: string;
   /** Limit of the whole cache. Default 1 GB. */
   cacheBytes?: number;
@@ -125,6 +125,7 @@ export class BuildService {
 
   async start(): Promise<void> {
     for (const name of ["builds", "designs", "templates"]) await mkdir(join(this.#options.cacheDir, name), { recursive: true });
+    await Promise.all([this.#builds, this.#designs, this.#templates].map((cache) => cache.clean()));
     await this.solidcraft().then(async () => (await this.#sessions()).warmUp(), () => {});
   }
 
@@ -268,7 +269,7 @@ export class BuildService {
 }
 
 /** The lumps of a load had to be made a little smaller, because the geometry kernel stumbled on a chance coincidence. */
-export const nudgeWarning = (factor: number): string => `The lumps of the load were made ${Math.round((1 - factor) * 1000) / 10} % smaller than planned, because SolidCraft could not join them otherwise. Nothing else changed.`;
+const nudgeWarning = (factor: number): string => `The lumps of the load were made ${Math.round((1 - factor) * 1000) / 10} % smaller than planned, because SolidCraft could not join them otherwise. Nothing else changed.`;
 
 function partResults(plan: BuildPlan, bodies: BodyMeasure[]): PartResult[] {
   return plan.parts.map((part) => {

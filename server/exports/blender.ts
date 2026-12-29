@@ -29,7 +29,7 @@ function balance({ positions, indices }: BodyMesh): { middle: Vec3; weight: Vec3
 }
 
 /** How the first copy of a part becomes another one: moved, and mirrored along the axes where `flip` is -1. */
-export function placeCopy(first: BodyMesh, copy: BodyMesh): (p: Vec3, direction?: boolean) => Vec3 {
+function placeCopy(first: BodyMesh, copy: BodyMesh): (p: Vec3, direction?: boolean) => Vec3 {
   const [a, b] = [balance(first), balance(copy)];
   const flip = [0, 1, 2].map((k) => {
     const [from, to] = [a.weight[k]! - a.middle[k]!, b.weight[k]! - b.middle[k]!];
@@ -69,7 +69,7 @@ export const blender: Exporter = {
         "The vehicle appears in mm, sorted into collections. 1 Blender unit is 1 mm."],
       ["RESHAPING", "Body parts and details have two modifiers that are switched off: \"Soft edges\" rounds the corners, \"Even mesh for sculpting\" makes an even mesh. Apply the second one before you sculpt.",
         "The collection \"Do not sculpt\" shows every bore, pocket, hole and running surface as a wire. Keep the material around them as it is, or the vehicle will not fit together or run.",
-        "Sidebar (key N) > Train > Export parts to STL writes your changed parts in mm, turned for printing."],
+        "Sidebar (key N) > Train > Export parts to STL writes your changed parts in mm, turned for printing. It checks every mesh, separates surfaces that touch themselves, and names parts that are not closed."],
       hardware(design), safety(design),
     );
     const files = [{ name: "model.glb", data: glb }, { name: "train.json", data: JSON.stringify(data, null, 2) }, { name: "import_train.py", data: await readFile(join(import.meta.dirname, "import_train.py")) }, { name: "README.txt", data: readme }];

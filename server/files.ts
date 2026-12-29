@@ -5,6 +5,16 @@ import { mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+export function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // Not allowed to signal it: then it exists.
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
 /** Entries used this recently are never removed: a browser may still be loading them. */
 const GRACE_MS = 10 * 60_000;
 
@@ -61,6 +71,14 @@ export class FolderCache {
     }
     void this.prune();
     return folder;
+  }
+
+  /** Removes what servers that no longer run left unfinished. */
+  async clean(): Promise<void> {
+    for (const name of await readdir(this.#root).catch(() => [])) {
+      const pid = /^tmp-(\d+)-/.exec(name)?.[1];
+      if (pid && !isRunning(Number(pid))) await rm(join(this.#root, name), { recursive: true, force: true }).catch(() => {});
+    }
   }
 
   prune(grace = GRACE_MS): Promise<void> {

@@ -3,7 +3,7 @@ import { xml } from "./types.ts";
 
 export type P2 = [number, number];
 /** A line, or an arc: `bulge` is the tangent of a quarter of its angle, positive when it turns left. */
-export interface Segment {
+interface Segment {
   a: P2;
   b: P2;
   bulge: number;

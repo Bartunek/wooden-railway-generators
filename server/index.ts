@@ -3,9 +3,16 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { BuildService } from "./builds.ts";
 import { createApi } from "./http.ts";
+import { useOwnTempFolder } from "./temp.ts";
 
 const root = join(import.meta.dirname, "..");
-const port = Number(process.env["PORT"] ?? 5174);
+const wanted = process.env["PORT"]?.trim() || "5174";
+const port = Number(wanted);
+if (!/^\d+$/.test(wanted) || port > 65535) {
+  console.error(`PORT must be a whole number from 0 to 65535, not "${wanted}".`);
+  process.exit(1);
+}
+useOwnTempFolder();
 const service = new BuildService({ cacheDir: process.env["TRAIN_CACHE"] ?? join(root, ".cache") });
 const server = createApi({ service, web: join(root, "dist/web") });
 

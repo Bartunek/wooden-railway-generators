@@ -10,14 +10,13 @@ import { ApiError, toApiError } from "./errors.ts";
 import { exportTrain, exportVehicle, listExports, type ExportFile } from "./exports/index.ts";
 
 const BODY_LIMIT = 1024 * 1024;
-const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".ico": "image/x-icon", ".woff2": "font/woff2", ".woff": "font/woff",
   ".wasm": "application/wasm", ".glb": "model/gltf-binary", ".hdr": "application/octet-stream", ".txt": "text/plain; charset=utf-8", ".map": "application/json",
 };
 
-export interface HttpOptions {
+interface HttpOptions {
   service: BuildService;
   /** Folder of the built web app, served when it exists. */
   web?: string;
@@ -42,7 +41,8 @@ async function handle(options: HttpOptions, request: IncomingMessage, response: 
   response.setHeader("Cross-Origin-Resource-Policy", "same-origin");
   refuseForeign(request);
   const { service } = options;
-  const path = new URL(request.url ?? "/", "http://localhost").pathname;
+  const path = (request.url ?? "/").split(/[?#]/, 1)[0]!;
+  if (!path.startsWith("/")) throw new ApiError(400, "address", "This is not an address on this server.");
   const method = request.method ?? "GET";
 
   // A client that goes away stops waiting for its build.
@@ -85,21 +85,16 @@ async function handle(options: HttpOptions, request: IncomingMessage, response: 
   throw known ? new ApiError(405, "method", `${method} is not possible here.`) : new ApiError(404, "not-found", "There is nothing at this address.");
 }
 
-/** Stops other web sites from using this server through the user's browser, also with a DNS name that points here. */
+/**
+ * Stops other web sites, and pages on other ports of this computer, from using this server through the user's browser, also with
+ * a DNS name that points here. The app is served from here, and Vite's proxy presents itself as this server, so nothing else is needed.
+ */
 function refuseForeign(request: IncomingMessage): void {
-  const local = (host: string | undefined, prefix: string): boolean => {
-    if (!host) return false;
-    try {
-      const url = new URL(prefix + host);
-      return LOCAL.has(url.hostname) && /^https?:$/.test(url.protocol) && url.host !== "" && url.pathname === "/" && !url.username;
-    } catch {
-      return false;
-    }
-  };
-  const { host, origin } = request.headers;
-  if (!local(host, "http://")) throw new ApiError(403, "forbidden-host", "This server only answers on localhost.");
-  if (origin !== undefined && !local(origin, "")) throw new ApiError(403, "forbidden-origin", "Requests from other web sites are refused.");
-  if (request.headers["sec-fetch-site"] === "cross-site" && request.headers["sec-fetch-mode"] !== "navigate") throw new ApiError(403, "forbidden-origin", "Requests from other web sites are refused.");
+  const { host = "", origin } = request.headers;
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i.test(host)) throw new ApiError(403, "forbidden-host", "This server only answers on localhost.");
+  const site = request.headers["sec-fetch-site"];
+  const foreign = origin !== undefined ? origin.toLowerCase() !== `http://${host.toLowerCase()}` : site !== undefined && site !== "same-origin" && site !== "none" && request.headers["sec-fetch-mode"] !== "navigate";
+  if (foreign) throw new ApiError(403, "forbidden-origin", "Only the app itself may use this server. Requests from other pages are refused.");
 }
 
 async function readJson(request: IncomingMessage, keys: string[]): Promise<Record<string, unknown>> {

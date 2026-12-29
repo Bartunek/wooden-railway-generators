@@ -1,35 +1,43 @@
 /** One test for each finding of the independent audit of the exports. */
 import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { buildCommands } from "../../model/index.ts";
 import { specFromPreset, type TrainSpec } from "../../shared/spec.ts";
 import { readDrawing, type Drawing } from "./drawing.ts";
-import { root, run, sharedService, spec, tempFolder, unzip } from "./helpers.ts";
+import { run, sharedService, spec, tempFolder, unzip } from "./helpers.ts";
+import { needPython } from "./python.ts";
 
 const service = await sharedService();
 const folder = tempFolder();
-const python = join(root, ".venv/blender42", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
 const readme = async (vehicle: TrainSpec, target: string, options?: object) => unzip((await run(service, vehicle, target, options)).data)[target === "print-stl" ? "print-notes.txt" : "README.txt"]!.toString();
 const area = (d: Drawing) => d.loops.filter((l) => ["OUTLINE", "HOLES"].includes(l.layer)).reduce((s, l) => s + l.area, 0) + d.circles.reduce((s, c) => s + (c.layer === "OUTLINE" ? 1 : c.layer === "HOLES" ? -1 : 0) * Math.PI * c.r ** 2, 0);
 const pieces = (d: Drawing) => d.loops.filter((l) => l.layer === "OUTLINE").length + d.circles.filter((c) => c.layer === "OUTLINE").length;
 
 describe("1. XML that strict readers accept", () => {
+  test("lib3mf reads the files in strict mode", async (context) => {
+    const python = needPython(context, "blender42");
+    const paths = await Promise.all([specFromPreset("tender-fern"), spec("tender", { name: `A' & <b> "c"` })].map(async (vehicle, i) => {
+      const path = join(folder, `strict-${i}.3mf`);
+      writeFileSync(path, (await run(service, vehicle, "print-3mf", { quality: "draft" })).data);
+      return path;
+    }));
+    const counts = execFileSync(python, [join(import.meta.dirname, "check_3mf.py"), ...paths], { encoding: "utf8" }).trim().split(/\s+/);
+    expect(counts.length).toBe(2);
+    for (const count of counts) expect(Number(count)).toBeGreaterThan(5);
+  });
+
   test("names with every special character", async () => {
     const files = [specFromPreset("tender-fern"), spec("tender", { name: `A' & <b> "c"` })];
-    const paths = await Promise.all(files.map(async (vehicle, i) => {
+    await Promise.all(files.map(async (vehicle) => {
       const { data } = await run(service, vehicle, "print-3mf", { quality: "draft" });
       const xml = unzip(data)["3D/3dmodel.model"]!.toString();
       expect(xml).not.toMatch(/&#/);
       expect(xml.match(/&(?!(amp|lt|gt|quot|apos);)/g)).toBeNull();
-      const path = join(folder, `${i}.3mf`);
-      writeFileSync(path, data);
-      return path;
     }));
     const svg = Object.entries(unzip((await run(service, files[1]!, "cnc-lathe")).data)).filter(([n]) => n.endsWith(".svg"));
     for (const [, data] of svg) expect(data.toString()).not.toMatch(/&#|&(?!(amp|lt|gt|quot|apos);)/);
-    if (existsSync(python)) for (const count of execFileSync(python, [join(import.meta.dirname, "check_3mf.py"), ...paths], { encoding: "utf8" }).trim().split(/\s+/)) expect(Number(count)).toBeGreaterThan(5);
   });
 });
 
