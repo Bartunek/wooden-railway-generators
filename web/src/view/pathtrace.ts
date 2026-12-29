@@ -11,6 +11,22 @@ export interface TraceOptions {
   samples: number;
 }
 
+/** The tracer mixes up materials when a mesh has several, so every group becomes a mesh of its own. */
+function plain(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>): THREE.Mesh[] {
+  const { geometry, material } = mesh;
+  const index = geometry.getIndex()?.array ?? Uint32Array.from({ length: geometry.getAttribute("position").count }, (_, i) => i);
+  const list = Array.isArray(material) ? material : [material];
+  const pieces = list.length > 1 && list[0] !== list[1] ? geometry.groups.map((g) => ({ from: g.start, to: g.start + g.count, material: list[g.materialIndex ?? 0]! })) : [{ from: 0, to: index.length, material: list[0]! }];
+  return pieces.filter((p) => p.to > p.from).map((p) => {
+    const g = new THREE.BufferGeometry();
+    for (const name of ["position", "normal", "uv"]) if (geometry.hasAttribute(name)) g.setAttribute(name, geometry.getAttribute(name));
+    g.setIndex(new THREE.BufferAttribute(Uint32Array.from(index.slice(p.from, p.to)), 1));
+    const out = new THREE.Mesh(g, p.material);
+    out.applyMatrix4(mesh.matrixWorld);
+    return out;
+  });
+}
+
 export async function tracePicture(viewer: Viewer, o: TraceOptions, host: HTMLElement, onProgress: (samples: number) => void, signal: AbortSignal, stop: () => boolean): Promise<Blob> {
   const { realistic, rig, input } = viewer;
   const mood = MOODS[input!.mood];
@@ -22,12 +38,10 @@ export async function tracePicture(viewer: Viewer, o: TraceOptions, host: HTMLEl
   const tracer = new WebGLPathTracer(renderer);
   try {
     const scene = new THREE.Scene();
-    for (const child of realistic.scene.children)
-      if (!(child instanceof THREE.Light) && child.type !== "Object3D" && !(o.transparent && child.userData["floor"])) scene.add(child.clone());
-    // Hidden parts would still be traced.
-    const gone: THREE.Object3D[] = [];
-    scene.traverse((x) => !x.visible && gone.push(x));
-    for (const x of gone) x.removeFromParent();
+    realistic.scene.updateMatrixWorld(true);
+    realistic.scene.traverseVisible((x) => {
+      if (x instanceof THREE.Mesh && !(o.transparent && x.userData["floor"])) for (const part of plain(x)) scene.add(part);
+    });
     scene.updateMatrixWorld(true);
     scene.environment = realistic.sky(input!.mood);
     scene.background = o.transparent ? null : new THREE.Color(mood.background);

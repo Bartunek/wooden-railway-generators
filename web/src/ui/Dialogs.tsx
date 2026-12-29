@@ -30,7 +30,7 @@ const close = () => app.set({ dialog: null });
 
 const CATEGORIES: { key: ExportTarget["category"]; title: string; text: string }[] = [
   { key: "print", title: "3D printing", text: "For your slicer" },
-  { key: "cnc", title: "CNC, laser and lathe", text: "For machines that cut" },
+  { key: "cnc", title: "CNC, laser and lathe", text: "To cut or turn" },
   { key: "blender", title: "Blender", text: "For freer shapes" },
   { key: "cad", title: "CAD", text: "To keep designing" },
 ];
@@ -205,7 +205,7 @@ export function PictureDialog() {
           {slow && <label className="field"><span>Quality</span><select value={samples} onChange={(e) => setSamples(Number(e.target.value))}><option value={80}>Quick, 80 passes</option><option value={300}>Good, 300 passes</option><option value={1000}>Best, 1000 passes</option></select></label>}
         </fieldset>
         <div ref={host} className="trace-host" />
-        {job && <progress value={progress} max={1} aria-label="Progress" />}
+        {job && (slow && progress === 0 ? <p className="quiet" role="status">Preparing the light. The first picture needs up to a minute for this.</p> : <progress value={progress} max={1} aria-label="Progress" />)}
         {message && <div className={cx("note", message.ok ? "match" : "bad")} role="status" data-testid="picture-done"><Icon name={message.ok ? "ok" : "bad"} size={16} /><p>{message.text}</p></div>}
         <footer>
           {job ? <>{slow && <button type="button" className="button" onClick={() => { enough.current = true; }}>Good enough, save now</button>}<button type="button" className="button" onClick={() => job.abort()}>Cancel</button></>

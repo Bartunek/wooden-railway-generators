@@ -90,7 +90,7 @@ export function environment(mood: Mood): THREE.DataTexture {
       for (const p of panels) {
         const da = Math.abs(((((azimuth - p.azimuth + 180) % 360) + 360) % 360) - 180) * Math.cos(p.elevation * RAD);
         const de = Math.abs(elevation - p.elevation);
-        const k = (1 - smooth(p.width / 2 - 2, p.width / 2 + 2, da)) * (1 - smooth(p.height / 2 - 2, p.height / 2 + 2, de));
+        const k = (1 - smooth(p.width / 2 - 5, p.width / 2 + 5, da)) * (1 - smooth(p.height / 2 - 5, p.height / 2 + 5, de));
         if (k > 0) color.lerp(p.rgb, k);
       }
       data.set([color.r, color.g, color.b, 1], (row * w + col) * 4);
