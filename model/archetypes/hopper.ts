@@ -37,11 +37,14 @@ export function hopper(b: Builder, spec: TrainSpec): void {
 
   if (ribs > 0) {
     const names: [string, string] = ["Ribs left", "Ribs right"];
-    b.derive("ribEnd", "wallEnd - max(1 mm, wallCorner) - 0.3 mm", "End of the rib frames, from the middle");
+    b.derive("ribEnd", "wallEnd - max(1.2 mm + max(0 mm, printClearance - 0.2 mm), wallCorner) - 0.3 mm", "End of the rib frames, from the middle");
     ribFrames(b, names, BODY, {
       x: ["-ribEnd", "ribEnd"], z: ["deckHeight", "wallTop"], rail: "min(1.6 mm, 0.4 * rimHeight)", count: ribs,
       // The ribs end where the slopes do
-      trim: (body, gap) => b.prism(`${body} slopes`, { intersect: body }, { plane: "XZ", span: ["-bodyWidth", "2 * bodyWidth"], points: outline(gap === "0 mm" ? "0.3 mm" : "-1 mm", ["deckHeight - 1 mm", "height"]) }),
+      trim: (body, gap) => {
+        b.prism(`${body} slopes`, { intersect: body }, { plane: "XZ", span: ["-bodyWidth", "2 * bodyWidth"], points: outline(gap === "0 mm" ? "0.3 mm" : "-1 mm", ["deckHeight - 1 mm", "height"]) });
+        if (gap === "0 mm") bluntTips(b, body, ribs);
+      },
     });
     b.part(names[0], { label: "Ribs", slot: "ribs", role: "detail", copies: [names[1]], print: { at: ["-ribEnd + ribPitch / 2", "bodyWidth / 2", "wallTop - 0.5 mm"], down: "Y", note: "Lies on its outer face, no supports." } });
   }
@@ -94,4 +97,18 @@ function gussets(b: Builder): void {
   if (b.v("gussetFoot - slopeEnd") < 1.5) return;
   for (const [end, sign] of [["front", ""], ["rear", "-1 * "]] as const)
     b.prism(`${web} ${end}`, { join: BODY }, { plane: "XZ", span: ["-1.4 mm", "1.4 mm"], points: points.map(([x, z]) => [`${sign}(${x})`, z]) });
+}
+
+/** Ribs that end on a slope above the deck would end in a sharp tip, so the last bit is cut level. */
+function bluntTips(b: Builder, frame: string, ribs: number): void {
+  for (let i = 0; i < ribs; i++) {
+    const place = i - (ribs - 1) / 2;
+    if (place <= 0) continue;
+    const inner = `${place} * ribPitch - 0.5 * ribWide`;
+    // Height of the slope where the tip is 0.7 mm wide
+    const cut = `slopeTop - (wallEnd - 0.3 mm * sqrt(1 + slopeRun^2) - (${inner}) - 0.7 mm) / slopeRun`;
+    if (b.v(`${cut} - deckHeight`) < 0.3 || b.v(`${cut} - slopeTop`) >= 0) continue;
+    for (const [end, x] of [["front", [`${inner} - 0.1 mm`, `${inner} + ribWide + 0.1 mm`]], ["rear", [`-(${inner}) - ribWide - 0.1 mm`, `0.1 mm - (${inner})`]]] as [string, Span][])
+      b.box(`${frame} tip ${i + 1} ${end}`, { cut: frame }, x, ["-bodyWidth", "bodyWidth"], ["deckHeight - 1 mm", cut]);
+  }
 }

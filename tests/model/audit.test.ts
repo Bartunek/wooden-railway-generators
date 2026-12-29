@@ -73,6 +73,9 @@ describe.concurrent("no thin walls and no sharp edges", () => {
     ["tank with flat ends", "tanker", undefined, { endBulge: 0 }, {}],
     ["coach with thin walls", "coach", undefined, { wallThickness: 1.6, printClearance: 0.6 }, {}],
     ["streamliner with a wide clearance", "streamliner", undefined, { printClearance: 0.6 }, {}],
+    ["gondola with thin ribbed walls", "gondola", undefined, { wallThickness: 1.6, printClearance: 0.5 }, {}],
+    ["flat wagon with corners of 12 mm", "flat", undefined, { cornerRadius: 12 }, {}],
+    ["tall hopper", "hopper", undefined, { height: 62 }, {}],
     ["streamliner with a long flat nose", "streamliner", undefined, { bodyLength: 110, noseLength: 60, noseAngle: 10, windowHeight: 5 }, {}],
   ])("%s", async (_, id, preset, params, options) => expect((await check(make(id, preset, params, options), { walls: true })).problems).toEqual([]));
 

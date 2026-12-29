@@ -273,6 +273,8 @@ export function sharpEdges(data: Buffer, limit = 44): { angle: number; length: n
 
 /** Least wall across the layers of a print: the app's own MIN_WALL, less the error of a mesh. A nozzle of 0.4 mm needs that. */
 const LEAST_WALL = 1.13;
+/** Ridges and steps no higher than this may be narrower. */
+const RELIEF = 0.65;
 /** Least thickness along the print's height, where a layer is 0.2 mm. */
 const LEAST_FLOOR = 0.77;
 
@@ -309,9 +311,9 @@ export function tooThin(data: Buffer, wall = LEAST_WALL, patch = 3): { thickness
       else cubes.set(key, [f]);
     });
   /** Distance along `d` from `p` to the first face, if that lies nearly parallel to where the ray started. */
-  const through = (p: Point, d: Point): number => {
-    let [nearest, facing] = [limit, 0];
-    const far: Point = [p[0] + d[0] * limit, p[1] + d[1] * limit, p[2] + d[2] * limit];
+  const through = (p: Point, d: Point, reach = limit, any = false): number => {
+    let [nearest, facing] = [reach, 0];
+    const far: Point = [p[0] + d[0] * reach, p[1] + d[1] * reach, p[2] + d[2] * reach];
     const near = new Set<(typeof faces)[number]>();
     eachCube([0, 1, 2].flatMap((k) => [Math.min(p[k]!, far[k]!), Math.max(p[k]!, far[k]!)]), (key) => cubes.get(key)?.forEach((f) => near.add(f)));
     for (const f of near) {
@@ -326,7 +328,7 @@ export function tooThin(data: Buffer, wall = LEAST_WALL, patch = 3): { thickness
       if (x < 0 || y < 0 || x + y > 1 || t < 1e-3 || t >= nearest) continue;
       [nearest, facing] = [t, dot(f.n, d)];
     }
-    return facing > 0.97 ? nearest : Infinity;
+    return facing > (any ? 0 : 0.97) ? nearest : Infinity;
   };
   let [area, thickness, at] = [0, Infinity, [0, 0, 0] as Point];
   /** One ray for each `share` mm2, whether that is part of a triangle or many small ones. */
@@ -344,6 +346,13 @@ export function tooThin(data: Buffer, wall = LEAST_WALL, patch = 3): { thickness
       const p = [0, 1, 2].map((k) => f.a[k]! + r * f.u[k]! + s * f.v[k]! - 1e-4 * f.n[k]!) as Point;
       const t = through(p, f.n.map((e) => -e) as Point);
       if (t >= (Math.abs(f.n[2]) > 0.8 ? LEAST_FLOOR : wall)) continue;
+      // Shallow relief, such as the ridge between two grooves, stands on solid material: its top is near.
+      const middle = [0, 1, 2].map((k) => p[k]! - (f.n[k]! * t) / 2) as Point;
+      const aside = cross(f.n, Math.abs(f.n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]);
+      const size = Math.hypot(...aside);
+      const one = aside.map((e) => e / size) as Point;
+      const two = cross(f.n, one);
+      if ([one, two].some((w) => [1, -1].some((sign) => through(middle, w.map((e) => e * sign) as Point, RELIEF, true) < RELIEF))) continue;
       area += share;
       if (t < thickness) [thickness, at] = [t, p];
     }
