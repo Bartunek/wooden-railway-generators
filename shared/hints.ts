@@ -441,14 +441,15 @@ function collect(spec: TrainSpec): Hint[] {
     const wide = p.wheelWidth > COMPAT.wheelTreadWidth.nominal + EPS;
     const sharp = p.wheelEdgeRadius < COMPAT.wheelEdgeRound.min - EPS;
     const stiff = m.sidePlay < SIDE_PLAY - EPS;
-    const severity: Severity = everywhere ? "match" : !inUse ? "bad" : offGauge || wide || sharp || stiff ? "warn" : "ok";
+    // Large curves are the easy ones: clearing them must not outshine what is said about small ones.
+    const severity: Severity = everywhere ? (curve.id === "small" ? "match" : "ok") : !inUse ? "bad" : offGauge || wide || sharp || stiff ? "warn" : "ok";
     const list = (tracks: typeof DOCUMENTED_TRACKS) => tracks.map((t) => t.label).join("; ");
     const reasons = [offGauge && `set the gauge to ${num(standardGauge)} mm (now ${num(p.gauge, 2)})`, wide && `keep the tread at ${num(COMPAT.wheelTreadWidth.nominal)} mm or less (now ${num(p.wheelWidth, 2)})`,
       sharp && `round the tread edges (now ${num(p.wheelEdgeRadius, 2)} mm)`, stiff && `leave at least ${SIDE_PLAY} mm of side play (now ${num(m.sidePlay, 2)})`].filter((x) => x !== false);
     const others = DOCUMENTED_TRACKS.filter((t) => !cleared.includes(t));
     add({
       id: `wheelbase-${curve.id}`, param: "wheelbase", severity, value: p.wheelbase, target: Number.isFinite(limit) ? clean(limit) : p.wheelbase,
-      ...(everywhere ? { kind: "derived" as const, badge: `Clears ${curve.label}` } : severity === "ok" ? { kind: "derived" as const, badge: "Advice" } : {}),
+      ...(severity === "match" ? { kind: "derived" as const, badge: "Clears by calculation" } : everywhere ? {} : severity === "ok" ? { kind: "derived" as const, badge: "Advice" } : {}),
       title: everywhere ? `By calculation the wheels clear ${curve.label} on all ${all} documented tracks`
         : severity === "bad" ? `Wheelbase is too long for ${curve.label}`
         : severity === "warn" ? `Wheels may bind in ${curve.label}`

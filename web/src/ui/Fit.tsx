@@ -138,7 +138,7 @@ export function Verdict({ check, onOpen }: { check: Check; onOpen?: () => void }
   const count = (s: Severity) => check.hints.filter((h) => h.severity === s).length;
   const [bad, warn, near] = [count("bad"), count("warn"), count("near")];
   const text = check.verdict === "impossible" ? check.issues[0]!.message
-    : [bad && `${bad} ${bad === 1 ? "problem" : "problems"}`, warn && `${warn} to check`, near && `${near} close to a usual value`].filter(Boolean).join(", ") || "No problems found by calculation. Not yet tried on real track";
+    : [bad && `${bad} ${bad === 1 ? "problem" : "problems"}`, warn && `${warn} to check`, near && `${near} close to a usual value`].filter(Boolean).join(", ") || "No problems by calculation, not tried yet";
   // The one thing to know, if there is only one.
   const only = check.hints.filter((h) => h.severity === "warn" || h.severity === "bad");
   const alone = check.verdict !== "impossible" && only.length === 1 ? only[0]!.title : text;

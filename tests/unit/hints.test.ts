@@ -134,6 +134,7 @@ describe("curves", () => {
     expect(hint.detail).toMatch(/Clears: nominal track.*Too tight: BRIO as listed.*about 40 mm.*cautious.*your own track decides/s);
     expect(hint.sourceIds).toContain("ibash");
     expect(get(make({ wheelbase: 23, wheelWidth: 3 }), "wheelbase-small")).toMatchObject({ severity: "match", kind: "derived", title: expect.stringMatching(/all 4 documented tracks/) });
+    expect(get(make({ wheelbase: 34 }), "wheelbase-large")).toMatchObject({ severity: "ok", title: expect.stringMatching(/all 4/) });
     expect(severity("wheelbase-small", { wheelbase: 40 })).toBe("ok");
     expect(severity("wheelbase-small", { wheelbase: 51, bodyLength: 80 })).toBe("ok");
     expect(severity("wheelbase-small", { wheelbase: 56, bodyLength: 90 })).toBe("bad");

@@ -8,13 +8,34 @@ test("only well-sourced sizes are called standard, and only they are green", asy
   await open(page);
   await expect(state(page, "bodyWidth")).toHaveText("Standard");
   await expect(state(page, "bodyWidth")).toHaveClass(/is-match/);
-  for (const [key, words] of [["couplerHeight", "Best estimate"], ["couplerProtrusion", "Best estimate"], ["wheelbase", "Fits tight curves"], ["chimneyFlareAngle", "Common angle"], ["axleDiameter", "Common size"]] as const) {
+  for (const [key, words] of [["couplerHeight", "Best estimate"], ["couplerProtrusion", "Best estimate"], ["wheelbase", "Advice"], ["chimneyFlareAngle", "Common angle"], ["axleDiameter", "Common size"]] as const) {
     await expect(state(page, key)).toHaveText(words);
     await expect(state(page, key)).not.toHaveClass(/is-match/);
   }
   await setNumber(page, "wheelbase", "40");
   await expect(state(page, "wheelbase")).toHaveText("Advice");
   await expect(page.locator("[data-verdict]")).toHaveAttribute("data-verdict", "fits");
+});
+
+test("the summary promises no more than the calculation", async ({ page }) => {
+  await open(page);
+  await expect(page.locator(".verdict")).toContainText("Should fit bought track");
+  await expect(page.locator(".verdict")).toContainText("by calculation, not tried yet");
+  await page.getByRole("tab", { name: "Fit" }).click();
+  const advice = page.locator(".hints", { hasText: "Advice" }).first();
+  await expect(advice).toContainText("may brush the track at the foot of a steep ramp");
+  await expect(advice).toContainText("on 2 of 4 documented tracks");
+  await expect(advice).toContainText("Not tested");
+  // A long wagon that would hit ramps is not called fine.
+  await page.locator('[data-preset="flat-long-pipes"]').click();
+  await expect(page.locator("[data-verdict]")).toHaveAttribute("data-verdict", "warn");
+  await expect(page.locator('[data-hint="ramp-dip"]')).toContainText("flat layouts");
+});
+
+test("the plugged coupler says how far apart its magnets stay", async ({ page }) => {
+  await open(page);
+  await page.locator("#param-coupler select").selectOption("magnet-press");
+  await expect(page.locator("#param-coupler .note")).toContainText("2.4 mm on straight track");
 });
 
 test("a vehicle without a coupler says so, and settings without effect are off", async ({ page }) => {
@@ -24,7 +45,7 @@ test("a vehicle without a coupler says so, and settings without effect are off",
   await expect(page.locator("#param-spokeCount input")).toBeEnabled();
   await page.locator("#param-coupler select").selectOption("none");
   await expect(page.locator(".verdict")).toContainText("Cannot couple to bought wagons");
-  await expect(page.locator(".verdict")).not.toContainText("All sizes suit");
+  await expect(page.locator(".verdict")).not.toContainText("Should fit");
   for (const key of ["magnetDiameter", "magnetThickness", "couplerHeight", "couplerProtrusion"]) await expect(number(page, key)).toBeDisabled();
   await page.locator("#param-coupler select").selectOption("magnet-screw");
   await expect(number(page, "couplerHeight")).toBeEnabled();
