@@ -122,10 +122,11 @@ function ladder(b: Builder, overBand: boolean): string[] {
   // It passes over a middle band, or lies close to the tank.
   b.derive("ladderBack", overBand ? "tankRadius + 2 * printClearance + 1.3 mm" : "tankRadius + max(printClearance, 0.1 mm)", "Radius of the hollow back of a ladder");
   b.derive("ladderOut", "ladderBack + 1.2 mm", "Outside of a ladder, from the middle");
+  b.derive("ladderIn", "max(0.78 * tankRadius, sqrt(ladderBack^2 - (tankAxis - deckHeight)^2) + 0.4 mm)", "Inside of a ladder, from the middle. Its foot ends upright, not in a sharp edge");
   b.derive("ladderTop", "min(tankAxis + 0.6 * tankRadius, domeFoot - printClearance - 0.3 mm)", "Top of a ladder, below a wide dome");
   b.count("rungCount", "max(1, floor((ladderTop - deckHeight - 1.6 mm) / 3.6 mm))", "Openings between the rungs, a whole number");
   b.derive("rungPitch", "(ladderTop - deckHeight - 1.4 mm) / rungCount", "Distance between rungs");
-  b.box(left, { body: left }, ["-ladderWidth / 2", "ladderWidth / 2"], ["0.78 * tankRadius", "ladderOut"], ["deckHeight", "ladderTop"]);
+  b.box(left, { body: left }, ["-ladderWidth / 2", "ladderWidth / 2"], ["ladderIn", "ladderOut"], ["deckHeight", "ladderTop"]);
   b.cylinder("Ladder back", { cut: left }, { base: ["-ladderWidth", 0, "tankAxis"], axis: "X", r: "ladderBack", h: "2 * ladderWidth" });
   b.box("Rung opening", { cut: left }, ["-ladderWidth / 2 + 1.6 mm", "ladderWidth / 2 - 1.6 mm"], ["0 mm", "ladderOut + 1 mm"], ["deckHeight + 1.4 mm", "deckHeight + rungPitch"]);
   b.repeat("Rung openings", ["Rung opening"], [0, 0, 1], "rungCount", "rungPitch");

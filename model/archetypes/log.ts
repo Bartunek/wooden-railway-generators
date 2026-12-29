@@ -24,7 +24,7 @@ export function log(b: Builder, spec: TrainSpec): void {
   b.mirror("Rear bolster", [FRONT], "YZ", [REAR]);
   // A dowel ends inside the bolster, under the logs.
   if (b.v("bolsterHeight") >= 2.4 && b.v("bolsterWidth - dowelSocket") >= 2.4)
-    for (const [name, sign] of [[FRONT, ""], [REAR, "-"]] as const) dowelJoint(b, name, CHASSIS, name, [`${sign}bolsterPlace`, 0, "deckHeight"], "1.4 mm");
+    for (const [name, sign] of [[FRONT, ""], [REAR, "-"]] as const) dowelJoint(b, name, CHASSIS, name, [`${sign}bolsterPlace`, 0, "deckHeight"], "min(1.4 mm, bolsterHeight - 1.2 mm)");
 
   const names = stack(b, "Log", {
     bottom, rows, diameter: "logDiameter", length: "logLength", z: "bolsterTop",
