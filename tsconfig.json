@@ -18,5 +18,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["shared", "model", "tests", "*.ts"]
+  "include": ["shared", "model", "server", "tests", "*.ts"]
 }
