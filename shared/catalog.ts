@@ -425,7 +425,7 @@ const list: Archetype[] = [
       doubleCab: flag("Cab at both ends", "Cab", false, "Adds a second nose and cab at the rear."),
       grilles: count("Grilles", "Details", [0, 4, 8], "Grilles along each side."),
       roofFans: count("Roof fans", "Details", [0, 2, 3], "Round fans on the roof."),
-      stripe: flag("Side stripe", "Details", true, "A raised stripe in the trim colour."),
+      stripe: flag("Side stripe", "Details", true, "A raised stripe in the trim colour. Left out where the windows leave no room for it."),
     },
     colors: { body: colour("Body", "painted", "#c8452f"), cab: colour("Cab", "painted", "#c8452f"), roof: colour("Roof", "painted", "#5a6168"), trim: colour("Stripe and details", "painted", "#f1e6cf"), windows: windowsColour },
     tops: (p, o) => [Number(o.roofFans) > 0 ? { z: p.height + p.fanHeight, param: "height" } : { z: p.height, param: "height" }],
@@ -462,7 +462,7 @@ const list: Archetype[] = [
       pantographs: count("Pantographs", "Roof", [0, 1, 2], "Number of pantographs."),
       pantographState: pick("Pantograph position", "Roof", "raised", { raised: "Raised", folded: "Folded" }, "Folded pantographs lie flat and pass low tunnels."),
       windowCount: count("Side windows", "Windows", [0, 3, 6], "Windows between the cabs."),
-      stripe: flag("Side stripe", "Details", true, "A raised stripe in the trim colour."),
+      stripe: flag("Side stripe", "Details", true, "A raised stripe in the trim colour. Left out where the windows leave no room for it."),
     },
     colors: { body: colour("Body", "painted", "#2b6cb0"), roof: colour("Roof", "painted", "#c9d1d6"), trim: colour("Stripe and lamps", "painted", "#f4efe2"), pantograph: colour("Pantograph", "painted", "#8b949b"), windows: windowsColour },
     tops: (p, o) => [
@@ -502,7 +502,7 @@ const list: Archetype[] = [
     options: {
       windowCount: count("Side windows", "Windows", [0, 4, 8], "Windows along each side."),
       tailStyle: pick("Tail", "Shape", "round", { round: "Rounded", flat: "Flat" }, "A flat tail suits a wagon close behind it."),
-      stripe: flag("Side stripe", "Details", true, "A raised stripe in the trim colour."),
+      stripe: flag("Side stripe", "Details", true, "A raised stripe in the trim colour. Left out where the windows leave no room for it."),
     },
     colors: { body: colour("Body", "painted", "#e9edf0"), nose: colour("Nose", "painted", "#d64933"), roof: colour("Roof", "painted", "#aab4bb"), trim: colour("Stripe, fin and lamps", "painted", "#1f4e79"), windows: windowsColour },
     tops: (p) => [{ z: p.height + p.finHeight, param: p.finHeight > 0 ? "finHeight" : "height" }],
@@ -528,7 +528,7 @@ const list: Archetype[] = [
     params: {
       windscreenAngle: { ...windscreenAngle(85), min: 55 },
       roofRadius: roofRadius(50),
-      windowHeight: windowHeight(8.5),
+      windowHeight: windowHeight(7.5),
       doorWidth: mm("Door width", "Doors", [5, 9, 18], "Width of the doors at both ends."),
       lanternHeight: mm("Roof lantern height", "Roof", [1, 2, 6], "Height of the raised middle part of the roof."),
       pickupHeight: mm("Current pickup height", "Roof", [1.5, 3, 12], "Height of the pole or bow above the roof."),
@@ -551,7 +551,7 @@ const list: Archetype[] = [
     ],
     presets: [
       { id: "tram-old-town", name: "Old Town", description: "A red and cream tram with a roof lantern." },
-      { id: "tram-riverside", name: "Riverside", description: "A modern low tram in mint green.", params: { height: 43.5, windscreenAngle: 72, windowHeight: 8.5, doorWidth: 11, pickupHeight: 5.5 }, options: { lantern: false, windowCount: 3, pickup: "pole" }, colors: { body: "#58b09c", upper: "#eef5f1", roof: "#3f5d57" } },
+      { id: "tram-riverside", name: "Riverside", description: "A modern low tram in mint green.", params: { height: 43.5, windscreenAngle: 72, windowHeight: 7.5, doorWidth: 11, pickupHeight: 5.5 }, options: { lantern: false, windowCount: 3, pickup: "pole" }, colors: { body: "#58b09c", upper: "#eef5f1", roof: "#3f5d57" } },
     ],
   }),
 

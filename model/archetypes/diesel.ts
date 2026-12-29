@@ -2,7 +2,7 @@
 import type { TrainSpec } from "../../shared/spec.ts";
 import type { Builder, Expr3, Span } from "../builder.ts";
 import { drop, roof, roofParams, seat } from "../kit/bodywork.ts";
-import { CABIN_WALL, cabinParams, cabinRibs, cabinWalls, cabWindow, frontAt, hollowCabin, lamps, stripePrint, stripes, windscreens, type CabinShape } from "../kit/cabin.ts";
+import { CABIN_WALL, cabinParams, cabinRibs, cabinWalls, cabWindow, frontAt, hollowCabin, LEAST_STRIPE_HALF, lamps, stripePrint, stripes, windscreens, type CabinShape } from "../kit/cabin.ts";
 import { declareChassis } from "../kit/chassis.ts";
 import { dowelJoint } from "../kit/hardware.ts";
 import { CHASSIS } from "../kit/names.ts";
@@ -54,9 +54,9 @@ export function diesel(b: Builder, spec: TrainSpec): void {
   // A thin nose has the space inside right behind it, so the lamps are thin as well.
   lamps(b, lampNames, CAB, { y: "lampY", z: lampZ, r: "lampRadius", back: "lampFace - 0.8 mm", tip: "lampFace + 0.8 mm" });
 
-  const stripe = Boolean(o["stripe"]);
   const stripeZ: Span = ["deckHeight + 0.5 * min(noseHeight, windowSill - deckHeight) - stripeHalf", "deckHeight + 0.5 * min(noseHeight, windowSill - deckHeight) + stripeHalf"];
-  b.derive("stripeHalf", "max(0.15 * min(noseHeight, windowSill - deckHeight), min(1.4 mm, 0.5 * min(noseHeight, windowSill - deckHeight) - 0.8 mm - printClearance))", "Half the height of the stripe");
+  b.derive("stripeHalf", "min(1.4 mm, 0.5 * min(noseHeight, windowSill - deckHeight) - 0.8 mm - printClearance)", "Half the height of the stripe");
+  const stripe = Boolean(o["stripe"]) && b.v("stripeHalf") >= LEAST_STRIPE_HALF;
   const cabStripe = { side: "cabSide", x: ["cabRear + 1.6 mm", "cabFront - cabCorner - 1.6 mm"] as Span, z: stripeZ };
   if (stripe) stripes(b, ["Cab stripe left", "Cab stripe right"], CAB, cabStripe);
 
@@ -66,7 +66,7 @@ export function diesel(b: Builder, spec: TrainSpec): void {
   if (double) b.mirror("Rear cab", own, "YZ", own.map(second));
   const copies = (...names: string[]) => [...names.slice(1), ...(double ? names.map(second) : [])];
 
-  engine(b, spec, double, stripeZ);
+  engine(b, spec, double, stripe, stripeZ);
 
   b.derive("coreMiddle", "(cabRear + cabFront - (eaves - noseTop) * rakeRun) / 2", "Middle of the windows block at its top");
   dowelJoint(b, "Cab", CHASSIS, WINDOWS, ["coreMiddle", 0, "deckHeight"]);
@@ -80,7 +80,7 @@ export function diesel(b: Builder, spec: TrainSpec): void {
   declareChassis(b, spec);
 }
 
-function engine(b: Builder, spec: TrainSpec, double: boolean, stripeZ: Span): void {
+function engine(b: Builder, spec: TrainSpec, double: boolean, striped: boolean, stripeZ: Span): void {
   const o = spec.options;
   b.derive("engineRear", double ? "-cabRear" : "1 mm - bodyLength / 2", "Rear of the engine body");
   b.derive("engineLength", "cabRear - engineRear", "Length of the engine body");
@@ -97,7 +97,7 @@ function engine(b: Builder, spec: TrainSpec, double: boolean, stripeZ: Span): vo
   roof(b, ROOF, [rear, "cabRear"], { corner: "engineCorner", ends: double ? "none" : "rear", narrow: { side: "engineRoofSide", rise: "engineRise", underside: "engineEaves" }, round: "engineRoofRound" });
 
   const stripe = { side: "engineSide", x: ["engineRear + engineCorner + 1.6 mm", "cabRear - 1.6 mm"] as Span, z: stripeZ };
-  if (o["stripe"] && b.v(stripe.x[1]) - b.v(stripe.x[0]) >= 3) {
+  if (striped && b.v(stripe.x[1]) - b.v(stripe.x[0]) >= 3) {
     stripes(b, ["Stripe left", "Stripe right"], BODY, stripe);
     b.part("Stripe left", { label: "Engine stripe", slot: "trim", role: "detail", copies: ["Stripe right"], print: stripePrint(stripe) });
   }

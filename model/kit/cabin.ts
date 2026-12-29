@@ -176,7 +176,9 @@ export const stripePrint = (o: { side: string; x: Span; z: Span }): { at: Expr3;
 });
 
 /** Half the height of a stripe that leaves enough wall above and below it. */
-export const STRIPE_HALF = "max(0.15 * (windowSill - deckHeight), min(1.4 mm, 0.5 * (windowSill - deckHeight) - 0.8 mm - printClearance))";
+export const STRIPE_HALF = "min(1.4 mm, 0.5 * (windowSill - deckHeight) - 0.8 mm - printClearance)";
+/** Narrower stripes are left out. */
+export const LEAST_STRIPE_HALF = 0.5;
 /** A stripe between the deck and the windows. Needs the parameter `stripeHalf`. */
 export const STRIPE_Z: Span = ["(deckHeight + windowSill) / 2 - stripeHalf", "(deckHeight + windowSill) / 2 + stripeHalf"];
 
