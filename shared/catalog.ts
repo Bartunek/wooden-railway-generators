@@ -114,7 +114,7 @@ export const KIT_PARAMS = {
   bodyLength: mm("Body length", "Size", [45, 70, 160], "Length of the body without the couplers."),
   bodyWidth: mm("Body width", "Size", [30, c.bodyWidthWagon.nominal, 48], "Widest part of the vehicle."),
   height: mm("Height", "Size", [24, 46, 62], "Top of the body above the groove floor. Chimneys, pantographs and loads may reach higher."),
-  deckHeight: mm("Deck height", "Size", [18, 23, 32], "Top of the chassis above the groove floor. The wheels sit under it.", 0.1),
+  deckHeight: mm("Deck height", "Size", [18.2, 23, 32], "Top of the chassis above the groove floor. The wheels sit under it.", 0.1),
   cornerRadius: mm("Corner radius", "Size", [0, 3, 12], "Rounds the vertical corners of the body. Also gives more room between coupled vehicles in curves."),
   edgeRadius: mm("Edge rounding", "Size", [0, 1, 3], "Rounds the exposed edges so they are pleasant to hold.", 0.1),
   underbodyHeight: advanced(mm("Underbody height", "Running gear", [4, c.undersideAboveGrooveFloor.nominal, 8], "Underside of the chassis above the groove floor. The track top is at 3.", 0.1)),
@@ -142,7 +142,7 @@ export const KIT_OPTIONS = {
   wheelStyle: pick("Wheel style", "Running gear", "disc", { disc: "Disc", spoked: "Spoked" }, "Spoked wheels look older and use the spoke count."),
   spokeCount: count("Spokes", "Running gear", [4, 6, 10], "Used by spoked wheels only."),
   assembly: pick("Axles", "Running gear", "steel-pin", { "steel-pin": "Steel pin", "printed-axle": "Printed axle", "bought-wheels": "Bought wheel sets" }, "How wheels and axles are made. Steel pins are strongest."),
-  coupler: pick("Coupler", "Coupler", "magnet-screw", { "magnet-screw": "Ring magnet with screw", "magnet-press": "Magnet pressed or glued in", none: "None" }, "A screw through a ring magnet holds it mechanically."),
+  coupler: pick("Coupler", "Coupler", "magnet-screw", { "magnet-screw": "Ring magnet with screw", "magnet-press": "Magnet pressed or glued in", none: "None" }, "A screw through a countersunk ring magnet holds it mechanically. A pressed magnet snaps in behind a thin lip."),
 } satisfies Record<string, OptionSpec>;
 export type KitOption = keyof typeof KIT_OPTIONS;
 
@@ -171,6 +171,8 @@ interface Draft<P extends string, O extends string, C extends string> {
   kind: "loco" | "wagon";
   /** Different defaults for kit parameters. */
   defaults?: Partial<Record<KitParam, number>>;
+  /** Higher minimums for kit parameters, where the lower values can never be built. */
+  least?: Partial<Record<KitParam, number>>;
   params: Record<P, ParamSpec>;
   options: Record<O, OptionSpec>;
   colors: Record<C, Omit<ColorSlot, "key">>;
@@ -189,7 +191,7 @@ interface Draft<P extends string, O extends string, C extends string> {
 const keyed = <T extends object>(record: Record<string, T>): (T & { key: string })[] => Object.entries(record).map(([key, def]) => ({ key, ...def }));
 
 function archetype<P extends string, O extends string, C extends string>(id: ArchetypeId, d: Draft<P, O, C>): Archetype {
-  const params = keyed<ParamSpec>({ ...KIT_PARAMS, ...d.params }).map((def) => ({ ...def, default: d.defaults?.[def.key as KitParam] ?? def.default }));
+  const params = keyed<ParamSpec>({ ...KIT_PARAMS, ...d.params }).map((def) => ({ ...def, min: d.least?.[def.key as KitParam] ?? def.min, default: d.defaults?.[def.key as KitParam] ?? def.default }));
   const options = keyed<OptionSpec>({ ...KIT_OPTIONS, ...d.options }) as OptionDef[];
   const colors = keyed<Omit<ColorSlot, "key">>({ ...d.colors, ...KIT_COLORS });
   const defaultsOf = <T>(defs: { key: string; default: T }[]): Record<string, T> => Object.fromEntries(defs.map((x) => [x.key, x.default]));
@@ -216,11 +218,14 @@ export const roofRise = (radius: number, width: number): number => radius - Math
 /** Height of the straight side wall between the deck and the eaves. */
 const sideWall = (p: Num<"roofRadius">): number => p.height - p.deckHeight - roofRise(p.roofRadius, p.bodyWidth);
 
+/** A roof as round as a half pipe has no edge left at the eaves. */
+const leastRoof = (p: Num<never>): number => 0.55 * p.bodyWidth;
+
 const bodyAboveDeck = (p: Num<never>, least: number) =>
   problem(p.height < p.deckHeight + least, "height", `The body must rise at least ${least} mm above the deck (${p.deckHeight} mm).`);
 const roofFits = (p: Num<"roofRadius">): (ShapeProblem | false)[] => [
-  problem(p.roofRadius < p.bodyWidth / 2, "roofRadius", `The roof radius must be at least half the body width (${p.bodyWidth / 2} mm).`),
-  problem(p.roofRadius >= p.bodyWidth / 2 && sideWall(p) < 6, "roofRadius", "The roof arch leaves less than 6 mm of side wall. Use a larger roof radius or a taller body."),
+  problem(p.roofRadius < leastRoof(p), "roofRadius", `The roof radius must be at least ${Number(leastRoof(p).toFixed(1))} mm for this body width.`),
+  problem(p.roofRadius >= leastRoof(p) && sideWall(p) < 6, "roofRadius", "The roof arch leaves less than 6 mm of side wall. Use a larger roof radius or a taller body."),
 ];
 const windowsTall = (p: Num<"roofRadius" | "windowHeight">) =>
   problem(p.windowHeight > sideWall(p) - 3, "windowHeight", `The windows are too tall for the side wall (${sideWall(p).toFixed(1)} mm, and 3 mm must remain).`);
@@ -232,11 +237,33 @@ const wallsFit = (p: Num<"wallThickness">) =>
 const slopeFits = (p: Num<"windscreenAngle">, rise: number, room: number) =>
   problem(rise / Math.tan(rad(p.windscreenAngle)) > room, "windscreenAngle", "The windscreen slopes back further than the cab is long. Use a steeper angle.");
 
+/** Width of the raised bands around boilers and tanks. */
+export const BAND_WIDTH = 1.8;
+/** How far a band stands out from the boiler or tank. */
+const bandRise = (p: Num<never>): number => 0.7 + p.printClearance;
+
+/** Order of domes and bands along a boiler, from front to rear, spread as evenly as possible. */
+export function boilerLayout(domes: number, bands: number): { order: ("dome" | "band")[]; domes: number; bands: number } {
+  const spots = [
+    ...Array.from({ length: domes }, (_, i) => ({ kind: "dome" as const, at: (i + 0.5) / domes })),
+    ...Array.from({ length: bands }, (_, i) => ({ kind: "band" as const, at: bands === 1 ? 0.75 : i / (bands - 1) })),
+  ];
+  return { order: spots.sort((a, b) => a.at - b.at).map((s) => s.kind), domes, bands };
+}
+
+/** Largest radius of a steam engine's chimney up to a height above the boiler. */
+function chimneyRadius(p: Num<"chimneyDiameter" | "chimneyHeight" | "chimneyFlareAngle">, o: Opt<"chimneyStyle">, upTo: number): number {
+  const foot = p.chimneyDiameter / 2;
+  if (o.chimneyStyle === "flared") return foot + Math.min(upTo, p.chimneyHeight) * Math.tan(rad(p.chimneyFlareAngle));
+  if (o.chimneyStyle === "balloon") return upTo < 0.25 * p.chimneyHeight ? foot : 1.7 * foot;
+  return upTo < 0.65 * p.chimneyHeight ? foot : 1.18 * foot;
+}
+
 // ---------------------------------------------------------------- parameters used by several archetypes
 
-const roofRadius = (def: number) => mm("Roof radius", "Roof", [15, def, 120], "Radius of the roof arch across the vehicle. Larger is flatter.", 1);
+const roofRadius = (def: number) => mm("Roof radius", "Roof", [17, def, 120], "Radius of the roof arch across the vehicle. Larger is flatter.", 1);
 const windowHeight = (def: number) => mm("Window height", "Windows", [4, def, 16], "Height of the side windows.");
-const wallThickness = mm("Wall thickness", "Shape", [1.2, 2.4, 6], "Thickness of the side and end walls.", 0.1);
+const wallThickness = mm("Wall thickness", "Shape", [1.6, 2.4, 6], "Thickness of the side and end walls.", 0.1);
 const windscreenAngle = (def: number) => deg("Windscreen angle", "Shape", [30, def, 90], "Slope of the front from the horizontal. 90 is upright.");
 const loadHeight = (def: number, help: string) => mm("Load height", "Load", [0, def, 14], help);
 
@@ -250,10 +277,11 @@ const list: Archetype[] = [
     label: "Steam locomotive", kind: "loco",
     description: "Round boiler, chimney and domes in front of an open-sided cab.",
     defaults: LOCO,
+    least: { height: 30 },
     params: {
       boilerDiameter: mm("Boiler diameter", "Boiler", [12, 20, 34], "Diameter of the boiler."),
-      boilerSink: advanced(mm("Boiler set into deck", "Boiler", [0, 2, 8], "How far the boiler is let into the deck, for a strong joint.")),
-      smokeboxLength: mm("Smokebox length", "Boiler", [6, 12, 30], "Front section of the boiler, under the chimney."),
+      boilerSink: advanced(mm("Boiler set into deck", "Boiler", [1, 2, 8], "How much of the boiler is cut flat where it stands on the deck. More gives a wider, stronger joint.")),
+      smokeboxLength: mm("Smokebox length", "Boiler", [6.5, 12, 30], "Front section of the boiler, under the chimney."),
       frontDeck: mm("Front deck", "Boiler", [0, 4, 20], "Open deck in front of the boiler."),
       chimneyHeight: mm("Chimney height", "Chimney and domes", [2, 8, 20], "Height above the top of the boiler."),
       chimneyDiameter: mm("Chimney diameter", "Chimney and domes", [4, 8, 16], "Diameter at the foot of the chimney."),
@@ -279,20 +307,34 @@ const list: Archetype[] = [
         { z: p.height, param: "height" },
         { z: boilerTop + p.chimneyHeight, param: "chimneyHeight" },
         ...(Number(o.domes) > 0 ? [{ z: boilerTop + p.domeHeight, param: "domeHeight" }] : []),
+        ...(Number(o.boilerBands) > 0 ? [{ z: boilerTop + bandRise(p), param: "boilerDiameter" }] : []),
       ];
     },
     problems: (p, o) => {
       const boiler = p.bodyLength - p.cabLength - p.frontDeck;
-      const flare = o.chimneyStyle === "flared" ? 2 * p.chimneyHeight * Math.tan(rad(p.chimneyFlareAngle)) : 0;
+      const widest = chimneyRadius(p, o, p.chimneyHeight);
+      const { order, domes, bands } = boilerLayout(Number(o.domes), Number(o.boilerBands));
+      const gap = (boiler - p.smokeboxLength - domes * p.domeDiameter - bands * BAND_WIDTH) / (order.length + 1);
+      /** From the middle of the chimney to the rear of the smokebox. */
+      const behind = (p.smokeboxLength - 1.4) / 2;
+      /** From the rear of the smokebox to the first dome or band. */
+      const ahead = (kind: "dome" | "band") => order.slice(0, order.indexOf(kind)).reduce((sum, k) => sum + gap + (k === "dome" ? p.domeDiameter : BAND_WIDTH), gap);
       return [
         bodyAboveDeck(p, 10), ...roofFits(p),
+        problem(sideWall(p) < 10, "height", "The cab is too low for its openings. Raise the height or use a flatter roof."),
         problem(p.boilerDiameter > p.bodyWidth, "boilerDiameter", "The boiler is wider than the body."),
+        problem(Number(o.boilerBands) > 0 && p.boilerDiameter + 2 * bandRise(p) > p.bodyWidth, "boilerDiameter", "The boiler bands are wider than the body."),
+        problem(p.boilerSink > p.boilerDiameter / 4, "boilerSink", `The boiler can be set in at most ${p.boilerDiameter / 4} mm, a quarter of its diameter.`),
         problem(p.deckHeight - p.boilerSink + p.boilerDiameter > p.height - 1, "height", "The cab roof must be at least 1 mm higher than the boiler."),
         problem(boiler < p.smokeboxLength + 8, "cabLength", "Cab, front deck and smokebox leave less than 8 mm of boiler."),
-        problem(p.chimneyDiameter > Math.min(p.boilerDiameter - 2, p.smokeboxLength), "chimneyDiameter", "The chimney does not fit on the smokebox."),
-        problem(p.chimneyDiameter + flare > p.bodyWidth, "chimneyFlareAngle", "The flared chimney is wider than the body."),
+        problem(p.chimneyDiameter > Math.min(p.boilerDiameter - 2, p.smokeboxLength - 2.4 - 2 * p.printClearance), "chimneyDiameter", "The chimney does not fit on the smokebox."),
+        problem(2 * widest > p.bodyWidth, o.chimneyStyle === "flared" ? "chimneyFlareAngle" : "chimneyDiameter", "The chimney is wider than the body."),
         problem(Number(o.domes) > 0 && p.domeDiameter > p.boilerDiameter - 2, "domeDiameter", "The domes are too wide for the boiler."),
-        problem(Number(o.domes) * (p.domeDiameter + 1) > boiler - p.smokeboxLength, "domes", "The domes do not fit on the boiler."),
+        problem(order.length > 0 && gap < 0.5 + p.printClearance, bands > 0 ? "boilerBands" : "domes", "The domes and bands do not fit on the boiler."),
+        problem(widest > p.frontDeck + p.smokeboxLength / 2 + 0.7, "chimneyDiameter", "The chimney leans out past the front of the body."),
+        problem(widest + 0.5 > boiler - p.smokeboxLength + behind, "chimneyDiameter", "The chimney touches the cab."),
+        problem(order.includes("dome") && chimneyRadius(p, o, p.domeHeight) + 0.3 > behind + ahead("dome"), "chimneyDiameter", "The chimney touches the dome behind it."),
+        problem(order.includes("band") && chimneyRadius(p, o, bandRise(p)) + 0.3 > behind + ahead("band"), "chimneyDiameter", "The chimney touches the band behind it."),
       ];
     },
     presets: [
@@ -566,11 +608,12 @@ const list: Archetype[] = [
     label: "Boxcar", kind: "wagon",
     description: "Covered goods wagon with sliding doors.",
     defaults: WAGON,
+    least: { height: 30 },
     params: {
       wallThickness,
       roofRadius: roofRadius(35),
       doorWidth: mm("Door width", "Doors", [8, 18, 50], "Width of the door in each side."),
-      doorHeight: mm("Door height", "Doors", [6, 14, 34], "Height of the door above the deck."),
+      doorHeight: mm("Door height", "Doors", [6, 14, 30], "Height of the door above the deck."),
       roofWalkHeight: mm("Roof walk height", "Roof", [0.6, 1.5, 4], "Height of the walkway along the roof.", 0.1),
     },
     options: {
@@ -581,10 +624,11 @@ const list: Archetype[] = [
     },
     colors: { body: colour("Body", "painted", "#b5542f"), doors: colour("Doors", "painted", "#8f3f22"), roof: colour("Roof", "painted", "#4a4f54"), trim: colour("Roof walk", "wood", "#c9a26b") },
     tops: (p, o) => [{ z: p.height + (o.roofWalk ? p.roofWalkHeight : 0), param: "height" }],
-    problems: (p) => [
+    problems: (p, o) => [
       bodyAboveDeck(p, 12), ...roofFits(p), wallsFit(p),
-      problem(p.doorHeight > sideWall(p) - 2, "doorHeight", `The door is too tall for the side wall (${sideWall(p).toFixed(1)} mm, and 2 mm must remain).`),
+      problem(p.doorHeight > sideWall(p) - 4, "doorHeight", `The door is too tall for the side wall (${sideWall(p).toFixed(1)} mm, and 4 mm must remain for the rail and roof).`),
       problem(p.doorWidth > p.bodyLength - 16, "doorWidth", "The door leaves less than 8 mm of wall on each side."),
+      problem(p.doorWidth > p.bodyLength - 2 * p.cornerRadius - (o.doors === "open" ? 7 : 1), "doorWidth", o.doors === "open" ? "There is no room to slide the door open between the rounded corners." : "The door reaches into the rounded corners."),
     ],
     presets: [
       { id: "boxcar-orchard", name: "Orchard", description: "A warm red fruit wagon with a wooden roof walk." },
@@ -596,10 +640,11 @@ const list: Archetype[] = [
     label: "Tank wagon", kind: "wagon",
     description: "Round tank with a filler dome, resting on saddles.",
     defaults: { ...WAGON, height: 49 },
+    least: { height: 32 },
     params: {
       tankDiameter: mm("Tank diameter", "Tank", [14, 26, 36], "Diameter of the tank."),
       tankLength: mm("Tank length", "Tank", [25, 64, 156], "Length of the tank with its rounded ends."),
-      tankSink: advanced(mm("Tank set into deck", "Tank", [0, 3, 8], "How far the tank is let into the deck, for a strong joint.")),
+      tankSink: advanced(mm("Tank set into deck", "Tank", [1, 3, 8], "How much of the tank is cut flat where it stands on the deck. More gives a wider, stronger joint.")),
       endBulge: mm("End bulge", "Tank", [0, 4, 16], "How far the tank ends curve outwards."),
       domeDiameter: mm("Dome diameter", "Dome", [5, 11, 22], "Diameter of the filler dome, which reaches up to the height."),
       saddleWidth: mm("Saddle width", "Tank", [3, 6, 16], "Width of the supports under the tank."),
@@ -607,14 +652,26 @@ const list: Archetype[] = [
     options: { bands: count("Bands", "Details", [0, 2, 5], "Raised bands around the tank."), ladder: flag("Ladder", "Details", true, "A ladder on each side, up to the dome.") },
     colors: { tank: colour("Tank", "painted", "#d9dee1"), bands: colour("Bands and dome", "painted", "#d2562e"), saddles: colour("Saddles", "painted", "#3d4348"), ladder: colour("Ladder", "metal", "#8f979e") },
     tops: (p) => [{ z: p.height, param: "height" }],
-    problems: (p) => [
-      problem(p.deckHeight - p.tankSink + p.tankDiameter > p.height - 1, "height", "The dome must rise at least 1 mm above the tank."),
-      problem(p.tankDiameter > p.bodyWidth, "tankDiameter", "The tank is wider than the body."),
-      problem(p.tankLength > p.bodyLength, "tankLength", "The tank is longer than the body."),
-      problem(2 * p.endBulge > p.tankLength - 12, "endBulge", "The rounded ends leave less than 12 mm of straight tank."),
-      problem(p.endBulge > p.tankDiameter / 2, "endBulge", "The ends cannot bulge more than half the tank diameter."),
-      problem(p.domeDiameter > p.tankDiameter - 4, "domeDiameter", "The dome is too wide for the tank."),
-    ],
+    problems: (p, o) => {
+      const straight = p.tankLength / 2 - p.endBulge;
+      /** From the middle of the tank to the inner side of a saddle. */
+      const saddle = straight - p.saddleWidth - 1 - p.printClearance;
+      const pairs = Math.floor(Number(o.bands) / 2);
+      const widest = p.bodyWidth - (o.ladder ? 5 + 4 * p.printClearance : 3 + 2 * p.printClearance);
+      const from = Math.max(p.domeDiameter / 2 + p.printClearance, o.ladder ? 4 : 0);
+      return [
+        problem(p.deckHeight - p.tankSink + p.tankDiameter > p.height - 1.5, "height", "The dome must rise at least 1.5 mm above the tank."),
+        problem(p.tankDiameter > widest, "tankDiameter", `The tank ${o.ladder ? "with its ladders" : "on its saddles"} is wider than the body. It can be at most ${Number(widest.toFixed(1))} mm here.`),
+        problem(p.tankSink > p.tankDiameter / 4, "tankSink", `The tank can be set in at most ${p.tankDiameter / 4} mm, a quarter of its diameter.`),
+        problem(saddle < (o.ladder ? 4.5 : 3.5) + p.printClearance, "saddleWidth", "The saddles do not fit under the straight part of the tank."),
+        problem(p.domeDiameter / 2 + 1 > straight, "domeDiameter", "The dome does not fit on the straight part of the tank."),
+        problem(pairs > 0 && saddle - from - pairs * BAND_WIDTH < (pairs + 1) * 0.4, "bands", "The bands do not fit between the dome and the saddles."),
+        problem(p.tankLength > p.bodyLength, "tankLength", "The tank is longer than the body."),
+        problem(2 * p.endBulge > p.tankLength - 12, "endBulge", "The rounded ends leave less than 12 mm of straight tank."),
+        problem(p.endBulge > p.tankDiameter / 2, "endBulge", "The ends cannot bulge more than half the tank diameter."),
+        problem(p.domeDiameter > p.tankDiameter - 4, "domeDiameter", "The dome is too wide for the tank."),
+      ];
+    },
     presets: [
       { id: "tanker-milk-run", name: "Milk Run", description: "A silver tank with orange bands." },
       { id: "tanker-sunflower", name: "Sunflower Oil", description: "A slim yellow tank with rounder ends.", params: { tankDiameter: 23, endBulge: 8, height: 46, domeDiameter: 9 }, options: { bands: 3, ladder: false }, colors: { tank: "#efc53d", bands: "#4b7a47", saddles: "#4b7a47" } },

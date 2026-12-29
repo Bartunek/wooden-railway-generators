@@ -209,6 +209,10 @@ function readSpec(input: unknown, issues: Issues): TrainSpec | null {
 // ---------------------------------------------------------------- impossible geometry
 
 const EPS = 1e-6;
+/** Smallest ring magnet that hides the head of an M3 countersunk screw. */
+const RING_MAGNET = { diameter: 8, thickness: 2 };
+/** Thinnest axle keeper that holds a countersunk M3 screw. */
+const KEEPER = 2;
 
 function geometryIssues(spec: TrainSpec, type: Archetype): SpecIssue[] {
   const p = spec.params;
@@ -232,20 +236,31 @@ function geometryIssues(spec: TrainSpec, type: Archetype): SpecIssue[] {
   need(p.deckHeight >= lowestDeck - EPS, "deckHeight", `The wheels cut through the deck. It must be at least ${n(lowestDeck)} mm high.`);
 
   need(p.hubWidth >= p.wheelWidth - EPS, "hubWidth", "The wheel cannot be narrower at the hub than at the tread.");
-  need(p.hubDiameter >= p.axleDiameter + 2 * MIN_WALL - EPS, "hubDiameter", `The hub is too thin around the axle. It must be at least ${n(p.axleDiameter + 2 * MIN_WALL)} mm.`);
+  const leastHub = p.axleDiameter + 2 * MIN_WALL + (o.assembly === "printed-axle" ? 2 * p.printClearance : 0);
+  need(p.hubDiameter >= leastHub - EPS, "hubDiameter", `The hub is too thin around the axle. It must be at least ${n(leastHub)} mm.`);
   need(p.hubDiameter <= p.wheelDiameter - 6 + EPS, "hubDiameter", `The hub is too large for the wheel. It can be at most ${n(p.wheelDiameter - 6)} mm.`);
   need(2 * p.wheelEdgeRadius <= p.wheelWidth - 0.5 + EPS, "wheelEdgeRadius", "The rounded edges leave no flat tread.");
+  const spokedHub = p.wheelDiameter - 2 * Math.max(1.8, p.wheelEdgeRadius + 0.6) - 4;
+  need(o.wheelStyle !== "spoked" || p.hubDiameter <= spokedHub + EPS, "hubDiameter", `The spokes are too short. With spoked wheels the hub can be at most ${n(spokedHub)} mm.`);
   const room = p.gauge - p.hubWidth - p.chassisWidth;
   need(room >= 0.2 - EPS, "chassisWidth", `The wheel hubs rub on the undercarriage. It can be at most ${n(p.gauge - p.hubWidth - 0.2)} mm wide.`);
   need(wheelR - boreR - p.underbodyHeight >= MIN_WALL - EPS, "underbodyHeight", `Less than ${MIN_WALL} mm of material is left under the axle.`);
 
+  const keeper = wheelR - boreR - p.underbodyHeight;
+  need(o.assembly !== "bought-wheels" || keeper >= KEEPER - EPS, "underbodyHeight", `The keeper that holds bought wheel sets is too thin for its screw. The underbody can be at most ${n(wheelR - boreR - KEEPER)} mm high.`);
+
   if (o.coupler !== "none") {
     const housingR = (p.magnetDiameter + p.magnetClearance) / 2 + p.couplerWall;
-    need(p.couplerHeight + housingR <= p.deckHeight + EPS, "couplerHeight", `The coupler reaches above the deck. The magnet centre can be at most ${n(p.deckHeight - housingR)} mm high.`);
+    const highest = p.deckHeight - housingR - 0.3;
+    need(p.couplerHeight <= highest + EPS, "couplerHeight", `The coupler reaches above the deck. The magnet centre can be at most ${n(highest)} mm high.`);
+    need(housingR <= p.chassisWidth / 2 - 0.3 + EPS, "chassisWidth", `The couplers are wider than the undercarriage and would rub on the wheels. It must be at least ${n(2 * housingR + 0.6)} mm wide.`);
     need(p.couplerHeight - housingR >= p.underbodyHeight - 2 - EPS, "couplerHeight", `The coupler hangs too low. The magnet centre must be at least ${n(p.underbodyHeight - 2 + housingR)} mm high.`);
     need(p.couplerProtrusion >= p.magnetThickness + MIN_WALL - EPS, "couplerProtrusion", `The coupler is too short to hold the magnet. It must stand out at least ${n(p.magnetThickness + MIN_WALL)} mm.`);
-    const ring = 3.4 + 2 * MIN_WALL;
-    need(o.coupler !== "magnet-screw" || p.magnetDiameter >= ring - EPS, "magnetDiameter", `A ring magnet for an M3 screw must be at least ${n(ring)} mm.`);
+    // The head of an M3 countersunk screw sits inside the magnet.
+    if (o.coupler === "magnet-screw") {
+      need(p.magnetDiameter >= RING_MAGNET.diameter - EPS, "magnetDiameter", `A countersunk ring magnet for an M3 screw must be at least ${RING_MAGNET.diameter} mm.`);
+      need(p.magnetThickness >= RING_MAGNET.thickness - EPS, "magnetThickness", `A countersunk ring magnet for an M3 screw must be at least ${RING_MAGNET.thickness} mm thick.`);
+    }
   }
 
   for (const found of type.problems(p, o)) need(false, found.param, found.message);

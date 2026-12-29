@@ -407,7 +407,7 @@ export function evaluate(spec: TrainSpec): Hint[] {
     const stock = MAGNET_STOCK.some(([sd, st]) => same(sd, d) && same(st, t));
     add({
       id: "magnet-stock", param: "magnetDiameter", severity: stock ? "match" : "ok", value: d, title: stock ? "Common magnet size" : "Less common magnet size",
-      detail: `${num(d)} x ${num(t)} mm. Sizes seen in builds: ${MAGNET_STOCK.map(([a, b]) => `${a} x ${b}`).join(", ")}.${spec.options.coupler === "magnet-screw" ? " Buy a ring magnet with a hole for an M3 screw." : ""}`, ...from("magnetDiameter"),
+      detail: `${num(d)} x ${num(t)} mm. Sizes seen in builds: ${MAGNET_STOCK.map(([a, b]) => `${a} x ${b}`).join(", ")}.${spec.options.coupler === "magnet-screw" ? " Buy a ring magnet that is countersunk for an M3 screw." : ""}`, ...from("magnetDiameter"),
     });
     const thin = p.couplerWall < MIN_WALL - EPS;
     add({
