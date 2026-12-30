@@ -1,80 +1,69 @@
 import { describe, expect, it } from "vitest";
 import { CATALOG } from "../../shared/catalog.ts";
-import { MAX_PIECES, serializeLayout, specFromPreset, validateLayout, validateSpec, type LayoutSpec, type PieceSpec } from "../../shared/spec.ts";
+import { MAX_PIECES, serializeLayout, specFromPreset, validateLayout, validateSpec, type LayoutItem, type LayoutSpec, type PieceSpec } from "../../shared/spec.ts";
 import { bringIntoRange, outOfRange, parseDraft } from "../src/state/draft.ts";
 import { check, nearestValid } from "../src/state/fit.ts";
+import { whyUnused } from "../src/state/unused.ts";
 
-const fern = specFromPreset("steam-fern");
-const bad: PieceSpec = { ...fern, params: { ...fern.params, wheelDiameter: 24 } };
-const layout = (...pieces: unknown[]) => ({ version: 1, name: "T", pieces }) as LayoutSpec;
+const curve = specFromPreset("curve-large");
+const bad: PieceSpec = { ...curve, params: { ...curve.params, socketDiameter: 17, grooveSpacing: 23 } };
+const loose = (spec: unknown): LayoutItem => ({ spec: spec as PieceSpec, at: null });
+const layout = (...specs: unknown[]): LayoutSpec => ({ version: 1, name: "T", pieces: specs.map(loose) });
 const message = (input: unknown) => { const r = parseDraft(JSON.stringify(input)); return r.ok ? "accepted" : r.errors.map((e) => e.message).join(" "); };
 
 describe("drafts", () => {
   it("keep impossible values and empty names, which the strict reader refuses", () => {
-    const draft = { ...layout(bad, { ...fern, name: "" }, fern), name: "" };
-    const text = serializeLayout(draft);
+    const draft = { ...layout(bad, { ...curve, name: "" }), name: "" };
     expect(validateLayout(draft).ok).toBe(false);
-    const read = parseDraft(text);
-    expect(read).toEqual({ ok: true, value: draft, changes: [] });
-    if (!read.ok) return;
-    expect(read.value.pieces.map((v) => check(v).verdict)).toEqual(["impossible", "fits", "fits"]);
-    expect(check(read.value.pieces[1]!)).toMatchObject({ unnamed: true, issues: [] });
+    expect(parseDraft(serializeLayout(draft))).toEqual({ ok: true, value: draft, changes: [] });
+    expect(draft.pieces.map((p) => check(p.spec).verdict)).toEqual(["impossible", "fits"]);
   });
-  it("read a file of one piece", () => expect(parseDraft(JSON.stringify(bad))).toMatchObject({ ok: true, value: { pieces: [bad] } }));
+  it("read a file of one piece", () => expect(parseDraft(JSON.stringify(curve))).toMatchObject({ ok: true, value: { pieces: [{ spec: curve, at: null }] } }));
   it("refuse everything that is broken or hostile", () => {
-    expect(message(layout({ ...fern, archetype: "constructor" }))).toMatch(/Unknown piece type/);
-    expect(message(layout({ ...fern, params: [] }))).toMatch(/must be an object/);
-    expect(message(layout({ ...fern, params: { ...fern.params, wheelbase: null } }))).toMatch(/must be a number/);
-    expect(message(layout({ ...bad, name: "a\u0000b" }))).toMatch(/cannot be shown/);
-    expect(message(layout({ ...bad, name: " ".repeat(500) }))).toMatch(/name/i);
-    expect(message(layout(...Array.from({ length: MAX_PIECES + 1 }, () => fern)))).toMatch(/1 to 20/);
-    expect(message(layout())).toMatch(/1 to 20/);
-    expect(message({ version: 2, name: "T", pieces: [fern] })).toMatch(/version/);
-    expect(message(layout({ ...fern, colors: { ...fern.colors, roof: "url(x)" } }))).toMatch(/colour/);
+    expect(message(layout({ ...curve, archetype: "constructor" }))).toMatch(/Unknown/);
+    expect(message(layout({ ...curve, params: [] }))).toMatch(/must be an object/);
+    expect(message(layout({ ...curve, params: { ...curve.params, radius: "34" } }))).toMatch(/stored as text/);
+    expect(message(layout(...Array.from({ length: MAX_PIECES + 1 }, () => curve)))).toMatch(/1 to 40/);
+    expect(message(layout())).toMatch(/1 to 40/);
+    expect(message({ ...layout(curve), version: 2 })).toMatch(/version/);
+    expect(message({ version: 1, name: "T", pieces: [3] })).toMatch(/object/);
     expect(message(null)).toMatch(/object/);
-    expect(parseDraft('{"version":1,"name":"x","pieces":[],"__proto__":{"a":1}}').ok).toBe(false);
-    expect(parseDraft(`${JSON.stringify(layout(bad)).slice(0, -1)},"__proto__":{}}`).ok).toBe(false);
+    expect(parseDraft(`${JSON.stringify(layout(curve)).slice(0, -1)},"__proto__":{}}`).ok).toBe(false);
     expect(parseDraft("{nope").ok).toBe(false);
-    expect(parseDraft(`"${"x".repeat(600_000)}"`)).toMatchObject({ ok: false, errors: [{ code: "size" }] });
   });
-  it("find a broken piece behind many impossible ones", () => {
-    expect(message(layout(...Array.from({ length: 19 }, () => bad), { ...bad, params: { ...bad.params, wheelbase: "x" } }))).toMatch(/stored as text/);
+  it("let a piece lie loose when its place makes no sense, and say so", () => {
+    for (const at of [{ piece: 5, end: "A", own: "A" }, { piece: 0, end: "Q", own: "A" }, "x", undefined, { under: { piece: 0, end: "A" } }, { piece: 0, end: "A" }, { piece: 1, end: "B", own: "A" }]) {
+      const read = parseDraft(JSON.stringify({ version: 1, name: "T", pieces: [loose(curve), { spec: curve, at }] }));
+      expect(read.ok && read.value.pieces[1]!.at, JSON.stringify(at)).toBeNull();
+      expect(read.ok && read.changes.join()).toMatch(/lies loose/);
+      expect(read.ok && validateLayout(read.value).ok).toBe(true);
+    }
+    const twice = { version: 1, name: "T", pieces: [loose(curve), { spec: curve, at: { piece: 0, end: "B", own: "A" } }, { spec: curve, at: { piece: 0, end: "B", own: "A" } }] };
+    const read = parseDraft(JSON.stringify(twice));
+    expect(read.ok && read.value.pieces.map((p) => p.at !== null)).toEqual([false, true, false]);
   });
-  it("keep values that are out of range now, and can bring them back into it", () => {
-    const old = { ...fern, params: { ...fern.params, edgeRadius: 3 }, options: { ...fern.options, domes: 9 } } as PieceSpec;
-    const read = parseDraft(serializeLayout(layout(old)));
-    expect(read).toEqual({ ok: true, value: layout(old), changes: [] });
-    expect(check(old).verdict).toBe("impossible");
-    const max = CATALOG.steam.params.find((d) => d.key === "edgeRadius")!.max;
-    expect(outOfRange(old).map((o) => [o.path, o.value, o.to])).toEqual([["params.edgeRadius", 3, max], ["options.domes", 9, 3]]);
-    expect(outOfRange(bringIntoRange(old))).toEqual([]);
-    expect(nearestValid(old, "params.edgeRadius")).toEqual({ path: "params.edgeRadius", value: max });
-  });
-  it("cope with settings that came, went or changed since", () => {
-    const { wheelbase: _gone, ...params } = fern.params as Record<string, number>;
-    const { domes: _domes, ...options } = fern.options as Record<string, unknown>;
-    const { roof: _roof, ...colors } = fern.colors;
-    const read = parseDraft(JSON.stringify({ ...layout({ ...fern, extra: 1, params: { ...params, oldSize: 5 }, options: { ...options, chimneyStyle: "square", oldOption: true }, colors: { ...colors, oldSlot: "#000000" } }), more: {} }));
-    expect(read.ok).toBe(true);
-    if (!read.ok) return;
-    expect(validateSpec(read.value.pieces[0]).ok).toBe(true);
-    expect(read.value.pieces[0]!.params.wheelbase).toBe(CATALOG.steam.params.find((d) => d.key === "wheelbase")!.default);
-    const said = read.changes.join(" ");
-    for (const word of ["extra", "oldSize", "oldOption", "oldSlot", "more", "Wheelbase was missing", "Domes was missing", "square", "roof was missing"]) expect(said).toContain(word);
-  });
-  it("cope with every single key missing, for every type", () => {
+  it("cope with every single key missing, for every kind", () => {
     for (const type of Object.values(CATALOG)) {
       const spec = specFromPreset(type.presets[0]!.id);
-      for (const group of ["params", "options", "colors"] as const)
-        for (const key of Object.keys(spec[group])) {
-          const less = structuredClone(spec);
-          delete (less[group] as Record<string, unknown>)[key];
-          const read = parseDraft(JSON.stringify(layout(less)));
-          expect(read.ok && read.changes.length, `${type.id} ${group}.${key}`).toBe(1);
-        }
+      for (const group of ["params", "options", "colors"] as const) for (const key of Object.keys(spec[group])) {
+        const less = structuredClone(spec);
+        delete (less[group] as Record<string, unknown>)[key];
+        const read = parseDraft(JSON.stringify(layout(less)));
+        expect(read.ok && read.changes.length, `${type.id} ${group}.${key}`).toBe(1);
+      }
     }
   });
-  it("say that a number is stored as text", () => {
-    expect(message(layout({ ...fern, params: { ...fern.params, wheelbase: "34" } }))).toBe("Wheelbase is stored as text, not as a number. Remove the quotes around it.");
+  it("can bring old values back into range", () => {
+    const old = { ...curve, params: { ...curve.params, radius: 900 } };
+    expect(outOfRange(old).map((o) => [o.path, o.value, o.to])).toEqual([["params.radius", 900, 500]]);
+    expect(validateSpec(bringIntoRange(old)).ok).toBe(true);
+    expect(nearestValid(bad, "params.socketDiameter")).toMatchObject({ path: "params.socketDiameter" });
   });
+});
+
+it("says why a setting does nothing", () => {
+  const two = specFromPreset("adapter-sockets");
+  expect(whyUnused(two, "pegNeck")).toMatch(/no peg/);
+  expect(whyUnused(two, "slotWidth")).toBeNull();
+  expect(whyUnused(specFromPreset("wye-small"), "length")).toMatch(/no middle/);
 });

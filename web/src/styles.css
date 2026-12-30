@@ -169,14 +169,14 @@ h3 { font: 650 15px/1.25 var(--sign); }
 /* ---------------------------------------------------------------- strip */
 .strip { display: flex; align-items: center; gap: 12px; padding: 12px 14px 12px; min-width: 0; }
 .strip ol { flex: 1; display: flex; align-items: stretch; overflow-x: auto; padding: 3px; scrollbar-width: thin; }
-.wagon-item { display: flex; align-items: center; flex: none; }
-.wagon-button { width: 122px; border: 1px solid transparent; border-radius: var(--radius); background: #fbfcf9a8; padding: 3px 5px 4px; display: grid; }
-.wagon-button:hover { background: var(--sheet); }
-.wagon-item.on .wagon-button { background: var(--sheet); border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
-.wagon-button img, .wagon-button .glyph { width: 100%; height: 58px; object-fit: contain; }
-.wagon-label { display: flex; align-items: center; gap: 5px; font-size: 12.5px; min-width: 0; }
-.wagon-label b { font: 650 13px var(--sign); }
-.wagon-label span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.piece-item { display: flex; align-items: center; flex: none; }
+.piece-button { width: 122px; border: 1px solid transparent; border-radius: var(--radius); background: #fbfcf9a8; padding: 3px 5px 4px; display: grid; }
+.piece-button:hover { background: var(--sheet); }
+.piece-item.on .piece-button { background: var(--sheet); border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.piece-button img, .piece-button .glyph { width: 100%; height: 58px; object-fit: contain; }
+.piece-label { display: flex; align-items: center; gap: 5px; font-size: 12.5px; min-width: 0; }
+.piece-label b { font: 650 13px var(--sign); }
+.piece-label span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .dot { position: relative; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; }
 .dot.is-match { background: var(--match-bg); color: var(--match); }
 .dot.is-plain { background: #dfe6df; color: #3d5563; }
@@ -306,15 +306,14 @@ button.param-name:hover { text-decoration: underline dotted; text-underline-offs
 .measure h3 { display: flex; gap: 8px; align-items: center; font-size: 16.5px; }
 .measure > svg { width: 100%; max-height: 112px; }
 .measure > svg path, .measure > svg circle { fill: none; stroke: var(--text); stroke-width: 1.4; }
-.measure > svg .wagon { fill: var(--sheet-low); }
-.measure > svg .magnet { fill: #c8372d; stroke: #7c1d13; }
+.measure > svg .shape { fill: var(--sheet-low); }
 .measure > svg .size { stroke: var(--near); }
-.measure > svg .table { stroke-width: 2.5; }
 .measure > svg text { font: 650 14px var(--sign); fill: var(--near); }
 .measure ol { list-style: decimal; padding-left: 18px; }
 .measure-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-top: 3px; }
-.measure-form.own-joint { display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: row; gap: 7px 14px; }
-.measure-form.own-joint .number input { flex: 1; min-width: 0; width: auto; }
+.measure-form.own-joint { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; gap: 7px 14px; }
+.measure-form.own-joint label { grid-template-columns: minmax(0, 1fr); }
+.measure-form.own-joint .number input { flex: 1; min-width: 0; width: 0; }
 .measure-form.own-joint b { font: 650 13px var(--sign); color: var(--near); }
 .measure-form label { display: grid; gap: 2px; font-size: 13px; }
 .sources { display: flex; flex-wrap: wrap; gap: 1px 10px; align-items: center; font-size: 12.5px; color: var(--soft); }

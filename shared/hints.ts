@@ -3,7 +3,7 @@
  * Functions here expect documents that passed validateSpec / validateLayout.
  * Numbers about BRIO come from compat.ts. Thresholds that are this app's own judgement are named constants below.
  */
-import { CATALOG, MIN_WALL, type ArchetypeId, type ParamDef } from "./catalog.ts";
+import { CATALOG, MIN_WALL, TRACK_PARAMS, type ArchetypeId, type ParamDef } from "./catalog.ts";
 import { COMPAT, DOCUMENTED_JOINTS, SMALL_PARTS_CYLINDER, STRAIGHTS, type CompatKey, type Confidence, type Quantity, type SourceId } from "./compat.ts";
 import { crowding } from "./crowding.ts";
 import { curveClearance, grooveClearance, slopeRoom, type CurveFit } from "./geometry.ts";
@@ -124,24 +124,29 @@ export interface Known {
   socket?: Socket;
 }
 
-/** Sizes that suit the joint the user measured. Kept inside the limits of the sliders, on whole tenths. */
-export function jointFor(known: Known): Record<string, number> {
-  const def = (key: string) => paramDef("straight", key);
-  const put = (key: string, value: number): [string, number] => [key, Number(Math.min(def(key).max, Math.max(def(key).min, value)).toFixed(1))];
-  const out: [string, number][] = [];
-  if (known.socket) {
-    const { diameter, slot, reach } = known.socket;
-    const neck = Math.max(def("pegNeck").min, slot - 0.8);
-    // Loose enough to go in, wide enough to hold.
-    out.push(put("pegNeck", neck), put("pegDiameter", Math.max(neck + 2, slot + 2, diameter - Math.min(1.4, 0.5 * (diameter - slot)))), put("pegReach", reach));
-  }
-  if (known.peg) {
-    const { diameter, neck, reach } = known.peg;
-    out.push(put("slotWidth", neck + 0.9), put("socketDiameter", diameter + 1.3), put("socketReach", reach));
-  }
-  return Object.fromEntries(out);
+/** How much larger the default socket is than the default peg. */
+const LOOSE = {
+  diameter: TRACK_PARAMS.socketDiameter.default - TRACK_PARAMS.pegDiameter.default,
+  neck: TRACK_PARAMS.slotWidth.default - TRACK_PARAMS.pegNeck.default,
+};
+/**
+ * Sizes for a joint that goes with the user's own track. A measured half is copied, because the bought halves go together; a half that
+ * was not measured is made to suit the other one. Kept inside the limits of the sliders, on whole tenths.
+ */
+export function jointFor({ peg, socket }: Known): Record<string, number> {
+  if (!peg && !socket) return {};
+  const ours: Peg = peg ?? { diameter: socket!.diameter - LOOSE.diameter, neck: socket!.slot - LOOSE.neck, reach: socket!.reach };
+  const theirs: Socket = socket ?? { diameter: peg!.diameter + LOOSE.diameter, slot: peg!.neck + LOOSE.neck, reach: peg!.reach };
+  const put = (key: keyof typeof JOINT_OF, value: number): [string, number] => {
+    const { min, max } = TRACK_PARAMS[key];
+    return [key, Number(Math.min(max, Math.max(min, value)).toFixed(1))];
+  };
+  return Object.fromEntries([
+    put("pegNeck", ours.neck), put("pegDiameter", Math.max(ours.diameter, ours.neck + 2)), put("pegReach", ours.reach),
+    put("slotWidth", theirs.slot), put("socketDiameter", Math.max(theirs.diameter, theirs.slot + 2)), put("socketReach", theirs.reach),
+  ]);
 }
-const JOINT_OF = { pegDiameter: "socket", pegNeck: "socket", pegReach: "socket", socketDiameter: "peg", slotWidth: "peg", socketReach: "peg" } as const;
+const JOINT_OF = { pegDiameter: 1, pegNeck: 1, pegReach: 1, socketDiameter: 1, slotWidth: 1, socketReach: 1 } as const;
 
 // ---------------------------------------------------------------- derived sizes
 
@@ -227,8 +232,7 @@ export function paramTicks(archetype: ArchetypeId, key: string, spec: PieceSpec 
   const def = paramDef(archetype, key);
   let ticks: Tick[] = [];
   const [small, large, lane] = [COMPAT.curveSmallRadius.nominal, COMPAT.curveLargeRadius.nominal, COMPAT.doubleTrackSpacing.nominal];
-  const joint = Object.hasOwn(JOINT_OF, key) ? JOINT_OF[key as keyof typeof JOINT_OF] : null;
-  if (joint && known[joint]) {
+  if (Object.hasOwn(JOINT_OF, key) && (known.peg || known.socket)) {
     const value = jointFor(known)[key]!;
     ticks = [{ value, label: "Suits the joint you measured", snap: true, kind: "measured", confidence: "high", sourceIds: [] }];
   } else if (Object.hasOwn(STANDARDS, key) && !(archetype === "gauge" && key === "trackHeight")) ticks = [tick(COMPAT[STANDARDS[key]!.quantity].nominal, "Like bought track", STANDARDS[key]!.quantity)];

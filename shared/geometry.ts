@@ -80,24 +80,6 @@ export function maxWheelbase(f: CurveFit): number {
   return low;
 }
 
-/** Distance from the curve centre to the vehicle's centreline at mid length. */
-const chordDistance = (radius: number, wheelbase: number): number => Math.sqrt(Math.max(0, radius ** 2 - (wheelbase / 2) ** 2));
-
-export interface Sweep {
-  /** How far the body side reaches inwards from the track centreline. */
-  inner: number;
-  /** How far a body corner reaches outwards from the track centreline. */
-  outer: number;
-}
-
-export function curveSweep(v: { radius: number; wheelbase: number; bodyLength: number; width: number }): Sweep {
-  const y = chordDistance(v.radius, v.wheelbase);
-  return {
-    inner: v.radius - (y - v.width / 2),
-    outer: Math.hypot(y + v.width / 2, v.bodyLength / 2) - v.radius,
-  };
-}
-
 export interface SlopeRoom {
   /** Least height over the track top on the crest of a ramp, and in the dip at its foot. Negative: it touches. */
   crest: number;

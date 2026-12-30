@@ -10,7 +10,7 @@ export function ramp(b: Builder, spec: PieceSpec): void {
   const joins = [joinOf(spec, "A"), joinOf(spec, "B")];
   endParams(b, joins);
   // Two arcs and the line that touches both. Radii are measured at the top of the track.
-  b.deriveAngle("slope", "atan(length / (2 * easing - rise)) - acos(2 * easing / sqrt(length^2 + (2 * easing - rise)^2))", "Slope of the straight middle.");
+  b.deriveAngle("slope", "90 deg - atan((2 * easing - rise) / length) - acos(2 * easing / sqrt(length^2 + (2 * easing - rise)^2))", "Slope of the straight middle.");
   b.derive("middleLength", "length * cos(slope) + rise * sin(slope) - 2 * easing * sin(slope)", "Length of the straight middle, along the slope.");
   const points = section({ grooves: true, under: false });
   const [foot, top] = [["0", "0", "easing + trackHeight"], ["length", "0", "rise + trackHeight - easing"]] as [[Expr, Expr, Expr], [Expr, Expr, Expr]];

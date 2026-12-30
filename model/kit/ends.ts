@@ -65,7 +65,7 @@ export function makeEnds(b: Builder, body: string, frames: Frame[], o: { under: 
     };
     if (f.relieved) {
       const name = `Room for a neighbour at ${id}`;
-      const half = `trackWidth/2 + ${RELIEF_ROOM}`;
+      const half = `(trackWidth/2 + ${RELIEF_ROOM})`;
       b.box(name, target(name), f.out === 1 ? [x, at("60")] : [at("60"), x], [`${y} - ${half}`, `${y} + ${half}`], [`${z} - 1`, `${z} + trackHeight + 1`]);
     }
     if (f.join === "socket") {
@@ -80,7 +80,7 @@ export function makeEnds(b: Builder, body: string, frames: Frame[], o: { under: 
     }
     const flare = (side: "-" | "+", span: Span, name: string) => {
       const middle = `${y} ${side} grooveSpacing/2`;
-      const [wide, narrow] = ["grooveWidth/2 + grooveFlare", "grooveWidth/2"];
+      const [wide, narrow] = ["(grooveWidth/2 + grooveFlare)", "grooveWidth/2"];
       b.prism(name, target(name), { plane: "XY", span, points: [[at("0.5"), `${middle} - ${wide}`], [at("0"), `${middle} - ${wide}`], [at("-4"), `${middle} - ${narrow}`], [at("-4"), `${middle} + ${narrow}`], [at("0"), `${middle} + ${wide}`], [at("0.5"), `${middle} + ${wide}`]] });
     };
     for (const side of ["-", "+"] as const) {

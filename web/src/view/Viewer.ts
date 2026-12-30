@@ -139,6 +139,8 @@ export class Viewer {
       for (const px of [b.min.x, b.max.x]) for (const py of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z])
         box.expandByPoint(toWorld([x + px * Math.cos(angle) - py * Math.sin(angle), y + px * Math.sin(angle) + py * Math.cos(angle), up + z]));
     }
+    // The rings at the open ends must stay within reach.
+    for (const { pose } of this.layout.rings) box.expandByPoint(toWorld([pose.x + 24 * Math.cos(pose.angle), pose.y + 24 * Math.sin(pose.angle), pose.z]));
     if (input.clearance && input.mode === "technical" && input.scope === "piece") {
       box.expandByPoint(new THREE.Vector3(box.min.x - 6, box.max.y + 44, box.min.z - 9)).expandByPoint(new THREE.Vector3(box.max.x + 6, 0, box.max.z + 9));
     }

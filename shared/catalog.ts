@@ -312,7 +312,7 @@ const list: Archetype[] = [
   }),
   archetype("switch", {
     label: "Switch", family: "junction", description: "A straight track with a curve branching off. The train is steered by hand.",
-    params: { length: length(144, [80, 324]), radius: radius(202), angle: angle(45, [20, 90]) },
+    params: { length: length(144, [80, 324]), radius: radius(202), angle: angle(45, [25, 90]) },
     options: { hand: hand("The side of the branch, seen from the single end."), endA: end("Single end (A)", "socket"), endB: end("Straight end (B)", "peg"), endC: end("Branch end (C)", "peg"), both },
     colors: { track },
     presets: [

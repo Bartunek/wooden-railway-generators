@@ -6,18 +6,18 @@ import { ApiError } from "../src/api/types.ts";
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
-const fern = specFromPreset("steam-fern");
-const spec = (wheelbase: number): PieceSpec => ({ ...fern, params: { ...fern.params, wheelbase } });
-const want = (wheelbase: number, more: Partial<Wanted> = {}): Wanted => ({ id: "a", spec: spec(wheelbase), live: false, valid: true, ...more });
+const curve = specFromPreset("curve-large");
+const spec = (radius: number): PieceSpec => ({ ...curve, params: { ...curve.params, radius } });
+const want = (radius: number, more: Partial<Wanted> = {}): Wanted => ({ id: "a", spec: spec(radius), live: false, valid: true, ...more });
 
 function setup(keep = 24) {
-  const calls: { wheelbase: number; signal: AbortSignal; done(): void; fail(e: Error): void }[] = [];
+  const calls: { radius: number; signal: AbortSignal; done(): void; fail(e: Error): void }[] = [];
   const disposed: string[] = [];
   const builds = new Builds<string>({
     keep, onChange: () => undefined, dispose: (m) => disposed.push(m),
     build: (s, _detail, signal) => new Promise((resolve, reject) => {
-      const { wheelbase } = s.params;
-      calls.push({ wheelbase, signal, done: () => resolve(`m${wheelbase}`), fail: reject });
+      const radius = s.params["radius"]!;
+      calls.push({ radius, signal, done: () => resolve(`m${radius}`), fail: reject });
       signal.addEventListener("abort", () => reject(new DOMException("x", "AbortError")));
     }),
   });
@@ -46,7 +46,7 @@ describe("Builds", () => {
     await finish(0);
     for (const w of [35, 36, 37]) { builds.want([want(w)]); await vi.advanceTimersByTimeAsync(20); }
     await vi.advanceTimersByTimeAsync(300);
-    expect(calls.map((c) => c.wheelbase)).toEqual([34, 37]);
+    expect(calls.map((c) => c.radius)).toEqual([34, 37]);
   });
   it("still shows something during a long drag", async () => {
     const { builds, calls, finish } = setup();
@@ -112,7 +112,7 @@ describe("Builds", () => {
       const builds = new Builds<string>({
         keep: 2, onChange: () => undefined, dispose: () => undefined,
         build: (s, detail, signal) => new Promise((resolve, reject) => {
-          const timer = setTimeout(() => resolve(`${detail}${s.params.wheelbase}`), random() * 700);
+          const timer = setTimeout(() => resolve(`${detail}${s.params.radius}`), random() * 700);
           signal.addEventListener("abort", () => { clearTimeout(timer); reject(new DOMException("x", "AbortError")); });
         }),
       });

@@ -1,6 +1,6 @@
 /** Finds the best way to make a part from flat sheets: which way to stack, where the layers begin, and which section each one gets. */
 import { booleanOpD, ClipType, FillRule, simplifyPathsD, type PathsD } from "clipper2-ts";
-import type { PartInfo, Vec3 } from "../../model/index.ts";
+import type { Vec3 } from "../../model/index.ts";
 import type { BodyMesh } from "../glb.ts";
 import { area, type P2, type Path } from "./drawing.ts";
 import { nest, section, toPath } from "./outline.ts";

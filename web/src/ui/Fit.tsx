@@ -92,8 +92,8 @@ function OwnJoint({ layout }: { layout: LayoutSpec }) {
       <h3 id="measure-title"><Icon name="ruler" />{settled ? "The joint of your own track" : "Measure your own track first"}</h3>
       <p>{settled ? "Your measurement counts here instead of the published sizes. New pieces get a joint that suits it." : "BRIO publishes no sizes of its joints, and other sources disagree by up to 4 mm. Print the test piece and try it, or measure a bought piece. Either half will do."}</p>
       <svg viewBox="0 0 300 96" role="img" aria-label="A peg with its head 1, neck 2 and whole length 3, and a socket with its hole 4, slot 5 and whole depth 6.">
-        <path className="wagon" d="M4 14h62v24h16.500a15 15 0 1 1 0 20H66v24H4z" />
-        <path className="wagon" d="M296 14h-86v22h18.500a17 17 0 1 1 0 24H210v22h86z" />
+        <path className="shape" d="M4 14h62v24h16.500a15 15 0 1 1 0 20H66v24H4z" />
+        <path className="shape" d="M296 14h-86v22h18.500a17 17 0 1 1 0 24H210v22h86z" />
         <path className="size" d="M95 33v30M92 36l3-3 3 3M92 60l3 3 3-3M72 38v20M69.500 40.500l2.500-2.500 2.500 2.500M69.500 55.500l2.500 2.500 2.500-2.500M66 90h43M66 84v9M109 70v23M241 31v34M238 34l3-3 3 3M238 62l3 3 3-3M218 36v24M215.500 38.500l2.500-2.500 2.500 2.500M215.500 57.500l2.500 2.500 2.500-2.500M210 90h48M210 84v9M258 70v23" />
         <text x="98" y="53">1</text><text x="76" y="53">2</text><text x="83" y="87">3</text><text x="245" y="53">4</text><text x="223" y="53">5</text><text x="230" y="87">6</text>
       </svg>

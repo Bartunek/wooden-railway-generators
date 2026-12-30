@@ -2,88 +2,42 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { ALL_PRESETS, CATALOG } from "../../shared/catalog.ts";
 import { COMPAT } from "../../shared/compat.ts";
-import { curveSweep } from "../../shared/geometry.ts";
-import { evaluateLayout, measure } from "../../shared/hints.ts";
-import { specFromPreset, validateSpec } from "../../shared/spec.ts";
+import { specFromPreset, validateSpec, type LayoutSpec } from "../../shared/spec.ts";
 import { fileName, readWarnings } from "../src/api/client.ts";
 import { findSilhouettes } from "../src/model3d/silhouette.ts";
 import { longestAxis, mapBox } from "../src/model3d/uv.ts";
 import { check, nearestValid, readNumber } from "../src/state/fit.ts";
 import { applyPalette, PALETTES } from "../src/state/palettes.ts";
 import { groupsOf } from "../src/ui/groups.ts";
+import { partsList } from "../src/ui/Parts.tsx";
 import { drawDims, spreadBadges } from "../src/view/drawDims.ts";
-import { layoutDims, pieceDims } from "../src/view/dims.ts";
-import { endHalfWidth, endRounding, fillStraights, layOut } from "../src/view/layout.ts";
+import { pieceDims } from "../src/view/dims.ts";
+import { placeAll, placeOne, trainOn } from "../src/view/layout.ts";
 import { namedView, orientation, Rig, VIEWS } from "../src/view/rig.ts";
 import { cutLine } from "../src/view/section.ts";
-import { endOf, trackProfile } from "../src/view/track.ts";
+import { trackProfile } from "../src/view/track.ts";
 
-const layout = ["steam-fern", "boxcar-orchard", "tanker-milk-run", "flat-timber-yard"].map(specFromPreset);
-const at = (p: { x: number; y: number; angle: number }, d: number) => ({ x: p.x + d * Math.cos(p.angle), y: p.y + d * Math.sin(p.angle) });
+const chain: LayoutSpec = { version: 1, name: "T", pieces: ["straight-long", "ramp-standard", "curve-small"].map((p, i) => ({ spec: specFromPreset(p), at: i ? { piece: i - 1, end: "B" as const, own: "A" as const } : null })) };
 
-describe("coupled layout", () => {
-  it("touches magnet to magnet on straight track", () => {
-    const { pieces } = layOut(layout, "straight");
-    for (let i = 1; i < layout.length; i++) {
-      const rear = at(pieces[i - 1]!.pose, -measure(layout[i - 1]!).totalLength / 2);
-      const front = at(pieces[i]!.pose, measure(layout[i]!).totalLength / 2);
-      expect(Math.hypot(rear.x - front.x, rear.y - front.y)).toBeLessThan(1e-6);
-    }
+describe("layout in the picture", () => {
+  it("has a ring and, if wanted, bought track at every open end, and its middle at the origin", () => {
+    const { poses, rings, neighbours } = placeAll(chain, true);
+    expect(poses.map((p) => Math.round(p.z))).toEqual([0, 0, 64]);
+    expect(rings.map((r) => `${r.piece}${r.end}`)).toEqual(["0A", "2B"]);
+    // Bought track brings the other half of the joint.
+    expect(neighbours.map((n) => n.join)).toEqual(["peg", "socket"]);
+    expect(placeAll(chain, false).neighbours).toEqual([]);
+    expect(placeOne(specFromPreset("buffer-red"), true).neighbours).toHaveLength(1);
   });
-  it.each(["small", "large"] as const)("keeps both axles on a %s curve and agrees with the hints", (shape) => {
-    const radius = COMPAT[shape === "small" ? "curveSmallRadius" : "curveLargeRadius"].nominal;
-    const pair = layout.slice(0, 2);
-    const { pieces, track } = layOut(pair, shape);
-    const piece = track[0]!;
-    const centre = { x: piece.start.x - radius * Math.sin(piece.start.angle), y: piece.start.y + radius * Math.cos(piece.start.angle) };
-    const from = (p: { x: number; y: number }) => Math.hypot(p.x - centre.x, p.y - centre.y);
-    for (const [i, v] of pieces.entries()) {
-      const p = pair[i]!.params;
-      for (const sign of [-1, 1]) expect(from(at(v.pose, (sign * p.wheelbase) / 2))).toBeCloseTo(radius, 3);
-      const total = measure(pair[i]!).totalLength;
-      const sweep = curveSweep({ radius, wheelbase: p.wheelbase, bodyLength: p.bodyLength, totalLength: total, width: p.bodyWidth });
-      expect(from(at(v.pose, total / 2)) - radius).toBeCloseTo(sweep.couplerShift, 3);
-    }
-    // The gap at the inner corners is the one the hints speak of (square corners, for an exact comparison).
-    const corner = (i: number, end: number) => { const p = pair[i]!.params; const q = at(pieces[i]!.pose, (end * p.bodyLength) / 2); const a = pieces[i]!.pose.angle; return { x: q.x - (Math.sin(a) * p.bodyWidth) / 2, y: q.y + (Math.cos(a) * p.bodyWidth) / 2 }; };
-    const [a, b] = [corner(0, -1), corner(1, 1)];
-    if (shape === "large") return;
-    const square = pair.map((s) => ({ ...s, params: { ...s.params, cornerRadius: 0 } }));
-    const hint = evaluateLayout({ version: 1, name: "T", pieces: square }).hints.find((h) => h.id === "coupled-gap:0")!;
-    expect(Math.abs(Math.hypot(a.x - b.x, a.y - b.y) - hint.value)).toBeLessThan(0.3);
+  it("puts a train on the track, nose up on a ramp", () => {
+    const [loco] = trainOn(specFromPreset("ramp-standard"), { x: 0, y: 0, z: 0, angle: 0 });
+    expect(loco!.pitch).toBeGreaterThan(0.2);
+    expect(trainOn(specFromPreset("support-level"), { x: 0, y: 0, z: 0, angle: 0 })).toEqual([]);
   });
-  it.each(["straight", "small", "large"] as const)("lets coupler ends touch without cutting into each other (%s)", (shape) => {
-    const { pieces, length } = layOut(layout, shape);
-    const straight = layout.reduce((sum, v) => sum + measure(v).totalLength, 0);
-    if (shape === "straight") expect(length).toBeCloseTo(straight, 6);
-    else expect(Math.abs(length - straight)).toBeLessThan(0.03 * straight);
-    for (let i = 1; i < layout.length; i++) {
-      const [a, b] = [pieces[i - 1]!.pose, pieces[i]!.pose];
-      // The rounded rim of an end is a circle at each corner. The closest two must touch, and not overlap.
-      const rim = (pose: typeof a, spec: (typeof layout)[number], sign: number) => [-1, 1].map((side) => {
-        const r = endRounding(spec);
-        const p = at(pose, sign * (measure(spec).totalLength / 2 - r));
-        const across = side * (endHalfWidth(spec) - r);
-        return { x: p.x - Math.sin(pose.angle) * across, y: p.y + Math.cos(pose.angle) * across, r };
-      });
-      const gaps = rim(a, layout[i - 1]!, -1).flatMap((p) => rim(b, layout[i]!, 1).map((q) => Math.hypot(p.x - q.x, p.y - q.y) - p.r - q.r));
-      expect(Math.min(...gaps)).toBeGreaterThan(-1e-3);
-      expect(Math.min(...gaps)).toBeLessThan(0.05);
-    }
-  });
-  it("puts track under every piece, in one unbroken line", () => {
-    for (const shape of ["straight", "small", "large"] as const) {
-      const { track } = layOut([...layout, ...layout, ...layout], shape);
-      const free = track.filter((t) => { const e = endOf(t); return !track.some((q) => q !== t && Math.hypot(q.start.x - e.x, q.start.y - e.y) < 0.01); });
-      expect(free).toHaveLength(1);
-    }
-  });
-  it("has nothing to lay out before the first model is there", () => {
-    expect(layOut([], "small")).toEqual({ pieces: [], track: [], length: 0 });
-  });
-  it("uses the fewest usual straights", () => {
-    expect(fillStraights(100)).toEqual([108]);
-    expect(fillStraights(300)).toEqual([216, 108]);
+  it("counts equal pieces, and twins that only need turning over", () => {
+    const curve = specFromPreset("curve-large");
+    const list = partsList({ version: 1, name: "T", pieces: [curve, { ...curve, options: { ...curve.options, hand: "right" } }, { ...curve, options: { ...curve.options, hand: "right", both: false } }].map((spec) => ({ spec, at: null })) });
+    expect(list.map((l) => l.quantity)).toEqual([2, 1]);
   });
 });
 
@@ -93,7 +47,7 @@ describe("track", () => {
     const span = (k: 0 | 1) => Math.max(...p.map((v) => v[k])) - Math.min(...p.map((v) => v[k]));
     expect(span(0)).toBeCloseTo(COMPAT.trackWidth.nominal);
     expect(span(1)).toBeCloseTo(COMPAT.trackThickness.nominal);
-    const floor = p.filter(([y, z]) => z === 0 && y > 0).map(([y]) => y);
+    const floor = p.filter(([y, z]) => z === COMPAT.trackThickness.nominal - COMPAT.grooveDepth.nominal && y > 0).map(([y]) => y);
     expect((floor[0]! + floor[1]!) / 2).toBeCloseTo(COMPAT.grooveSpacing.nominal / 2);
   });
 });
@@ -146,16 +100,20 @@ describe("dimensions", () => {
   it("measures what it says, for every preset and view", () => {
     for (const { preset } of ALL_PRESETS)
       for (const view of ["iso", "front", "side", "top"] as const)
-        for (const d of pieceDims(specFromPreset(preset.id), view, 135, true)) {
+        for (const d of pieceDims(specFromPreset(preset.id), view, 135).dims) {
           const apart = d.a.map((v, k) => Math.abs(v - d.b[k]!));
           expect(Math.max(...apart), `${preset.id} ${view} ${d.id}`).toBeCloseTo(d.value, 5);
         }
   });
-  it("spans a straight layout from end to end", () => {
-    const [d] = layoutDims(layout, "side");
-    const { pieces } = layOut(layout, "straight");
-    expect(d!.b[0]).toBeCloseTo(pieces[0]!.pose.x + measure(layout[0]!).totalLength / 2);
-    expect(d!.a[0]).toBeCloseTo(pieces[3]!.pose.x - measure(layout[3]!).totalLength / 2);
+  it("gives every size that a drawing shows the right parameter", () => {
+    for (const { preset } of ALL_PRESETS) {
+      const spec = specFromPreset(preset.id);
+      for (const view of ["iso", "front", "side", "top"] as const) {
+        const { dims, callouts } = pieceDims(spec, view, 135);
+        for (const d of [...dims, ...callouts]) if (d.param) expect(Object.keys(spec.params), `${preset.id} ${d.id}`).toContain(d.param);
+        for (const d of dims) if (d.param && d.param !== "seatPlay") expect(d.value, `${preset.id} ${view} ${d.id}`).toBeCloseTo(spec.params[d.param]!, 5);
+      }
+    }
   });
 });
 
@@ -164,18 +122,16 @@ describe("dimension texts", () => {
   const draw = (width: number, height: number, scale: number, view: "side" | "front") => {
     const ctx = new Proxy({}, { get: (_, key) => (key === "measureText" ? (t: string) => ({ width: 8 * t.length }) : () => undefined), set: () => true }) as CanvasRenderingContext2D;
     const project = ([x, y, z]: [number, number, number]) => ({ x: width / 2 + (view === "side" ? -x : y) * scale, y: height * 0.7 - z * scale });
-    return drawDims(ctx, pieceDims(specFromPreset("steam-fern"), view, 180, false), { width, height, project, free: { left: 0, top: 0, right: width, bottom: height } }, null);
+    return drawDims(ctx, pieceDims(specFromPreset("ramp-standard"), view, 180).dims, { width, height, project, free: { left: 0, top: 0, right: width, bottom: height } }, null);
   };
   it("stand between their arrows when there is room, also in neighbouring rows", () => {
-    const labels = draw(1000, 700, 7, "side");
-    const middle = (id: string) => { const l = labels.find((x) => x.id === id)!; return l.x + l.w / 2; };
-    for (const id of ["wheelbase", "body", "length"]) expect(middle(id), id).toBeCloseTo(500);
-    const deck = labels.find((l) => l.id === "deck")!;
-    expect(deck.y + deck.h / 2).toBeCloseTo(490 - (23 * 7) / 2);
+    const labels = draw(1400, 700, 4, "side");
+    const label = labels.find((x) => x.id === "length")!;
+    expect(label.x + label.w / 2).toBeCloseTo(700 - 108 * 4);
   });
   it("stay in the free part of a small picture and off each other", () => {
     for (const view of ["side", "front"] as const)
-      for (const l of draw(374, 420, 2.4, view)) {
+      for (const l of draw(560, 420, 1, view)) {
         expect(l.y, l.id).toBeGreaterThanOrEqual(0);
         expect(l.y + l.h, l.id).toBeLessThanOrEqual(420);
       }
@@ -225,13 +181,13 @@ describe("customiser", () => {
     }
   });
   it("offers a way out of an impossible value that really works", () => {
-    const fern = specFromPreset("steam-fern");
-    const spec = { ...fern, params: { ...fern.params, wheelbase: 60 } };
+    const ramp = specFromPreset("ramp-standard");
+    const spec = { ...ramp, params: { ...ramp.params, easing: 300 } };
     const { issues, verdict } = check(spec);
     expect(verdict).toBe("impossible");
     const way = nearestValid(spec, issues[0]!.path)!;
-    expect(way.value).toBe(47.5);
-    expect(validateSpec({ ...spec, params: { ...spec.params, wheelbase: way.value } }).ok).toBe(true);
+    expect(way.value).toBe(197);
+    expect(validateSpec({ ...spec, params: { ...spec.params, easing: way.value } }).ok).toBe(true);
   });
   it("reads numbers the way people type them", () => {
     expect([" 12,5 ", "12.5 mm", "45°", ".5", "-3", "", "abc", "1e3", "1.2.3"].map(readNumber)).toEqual([12.5, 12.5, 45, 0.5, -3, null, null, null, null]);

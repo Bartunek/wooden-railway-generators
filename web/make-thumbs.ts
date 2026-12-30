@@ -32,7 +32,7 @@ try {
     const page = await browser.newPage();
     await page.addInitScript((text) => localStorage.setItem("track-generator.layout", text), serializeLayout({ version: 1, name: "Pictures", pieces: presets.map((id) => ({ spec: specFromPreset(id), at: null })) }));
     await page.goto(url);
-    const images = page.locator(".wagon-button img");
+    const images = page.locator(".piece-button img");
     await until("not all pieces could be drawn", 300, async () => (await images.count()) >= presets.length);
     for (const [k, id] of presets.entries()) {
       const src = (await images.nth(k).getAttribute("src"))!;

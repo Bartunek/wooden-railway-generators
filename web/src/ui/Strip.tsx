@@ -41,10 +41,10 @@ export function Strip({ thumbs }: { thumbs: Record<string, string> }) {
           const verdict = headline(check(spec));
           const joint = trouble(i);
           return (
-            <li key={ids[i]} className={cx("wagon-item", i === selected && "on")}>
-              <button type="button" className="wagon-button" aria-pressed={i === selected} data-piece={i} onClick={() => app.selectPiece(i)} title={joint.title || place(i)}>
+            <li key={ids[i]} className={cx("piece-item", i === selected && "on")}>
+              <button type="button" className="piece-button" aria-pressed={i === selected} data-piece={i} onClick={() => app.selectPiece(i)} title={joint.title || place(i)}>
                 {thumbs[ids[i]!] ? <img src={thumbs[ids[i]!]} alt="" draggable={false} /> : <Glyph archetype={spec.archetype} color={Object.values(spec.colors)[0]!} />}
-                <span className="wagon-label"><b>{i + 1}</b>{" "}<span>{spec.name || "No name"}</span><i className={cx("dot", `is-${verdict.state}`)}><Icon name={verdict.icon} size={13} /><em className="sr">{verdict.word}</em></i></span>
+                <span className="piece-label"><b>{i + 1}</b>{" "}<span>{spec.name || "No name"}</span><i className={cx("dot", `is-${verdict.state}`)}><Icon name={verdict.icon} size={13} /><em className="sr">{verdict.word}</em></i></span>
                 <small className={cx("place", joint.verdict !== "fits" && `is-${joint.verdict === "bad" ? "bad" : "warn"}`)}>{joint.verdict !== "fits" && <Icon name={SEVERITY[joint.verdict === "bad" ? "bad" : "warn"].icon} size={12} />}{place(i)}</small>
               </button>
             </li>

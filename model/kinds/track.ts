@@ -23,7 +23,7 @@ export const joinOf = (spec: PieceSpec, id: EndId): JoinKind => (spec.options[`e
 function restPoint(spec: PieceSpec): Expr3 {
   const { params: p } = spec;
   const { routes, ends } = routesOf(spec);
-  const lines = routes.map((r) => Array.from({ length: Math.ceil(routeLength(r) / 3) + 1 }, (_, i) => pointOn(r, i * 3)));
+  const lines = routes.map((r) => Array.from({ length: Math.ceil(routeLength(r) / 2) + 1 }, (_, i) => pointOn(r, i * 2)));
   const holes = ends.filter((e) => e.join === "socket").map((e) => e.pose);
   let best = { room: -Infinity, x: 0, y: 0 };
   for (const line of lines)
