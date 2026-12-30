@@ -1,6 +1,6 @@
-# BRIO-compatible generators
+# Wooden railway generators
 
-Two sister apps for designing your own wooden railway and exporting it for 3D printing, CNC or Blender.
+Two sister apps for designing your own BRIO-compatible wooden railway and exporting it for 3D printing, CNC or Blender.
 
 | App | What it designs |
 |---|---|
