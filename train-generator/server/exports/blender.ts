@@ -9,6 +9,9 @@ import { readGlb, type BodyMesh } from "../glb.ts";
 import { hardware, header, safety, text } from "./notes.ts";
 import { cancel, withFolder, type Exporter } from "./types.ts";
 
+/** The scripts lie beside this file, except where a web host packs the code into one file. */
+const script = (name: string): string => join(process.env["EXPORT_SCRIPTS"] ?? import.meta.dirname, name);
+
 /** Middle of the surface: tells a mirrored copy from a moved one. */
 function balance({ positions, indices }: BodyMesh): { middle: Vec3; weight: Vec3 } {
   const [min, max, sum]: [Vec3, Vec3, Vec3] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity], [0, 0, 0]];
@@ -72,12 +75,12 @@ export const blender: Exporter = {
         "Sidebar (key N) > Train > Export parts to STL writes your changed parts in mm, turned for printing. It checks every mesh, separates surfaces that touch themselves, and names parts that are not closed."],
       hardware(design), safety(design),
     );
-    const files = [{ name: "model.glb", data: glb }, { name: "train.json", data: JSON.stringify(data, null, 2) }, { name: "import_train.py", data: await readFile(join(import.meta.dirname, "import_train.py")) }, { name: "README.txt", data: readme }];
+    const files = [{ name: "model.glb", data: glb }, { name: "train.json", data: JSON.stringify(data, null, 2) }, { name: "import_train.py", data: await readFile(script("import_train.py")) }, { name: "README.txt", data: readme }];
     return { data: zip(files), files, warnings: [] };
   }),
   // One script brings in every vehicle, in order.
   train: async (order) => [
-    { name: "import_whole_train.py", data: await readFile(join(import.meta.dirname, "import_whole_train.py")) },
+    { name: "import_whole_train.py", data: await readFile(script("import_whole_train.py")) },
     { name: "train-order.json", data: JSON.stringify({ format: 1, folders_from_front: order }, null, 2) },
   ],
 };

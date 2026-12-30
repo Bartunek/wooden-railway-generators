@@ -9,6 +9,9 @@ import { readGlb, type BodyMesh } from "../glb.ts";
 import { fits, header, safety, text } from "./notes.ts";
 import { cancel, withFolder, type Exporter } from "./types.ts";
 
+/** The scripts lie beside this file, except where a web host packs the code into one file. */
+const script = (name: string): string => join(process.env["EXPORT_SCRIPTS"] ?? import.meta.dirname, name);
+
 /** Middle of the surface: tells a mirrored copy from a moved one. */
 function balance({ positions, indices }: BodyMesh): { middle: Vec3; weight: Vec3 } {
   const [min, max, sum]: [Vec3, Vec3, Vec3] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity], [0, 0, 0]];
@@ -73,12 +76,12 @@ export const blender: Exporter = {
         "Sidebar (key N) > Track > Export parts to STL writes your changed parts in mm, turned for printing. It checks every mesh, separates surfaces that touch themselves, and names parts that are not closed."],
       fits(design), safety(design),
     );
-    const files = [{ name: "model.glb", data: glb }, { name: "track.json", data: JSON.stringify(data, null, 2) }, { name: "import_track.py", data: await readFile(join(import.meta.dirname, "import_track.py")) }, { name: "README.txt", data: readme }];
+    const files = [{ name: "model.glb", data: glb }, { name: "track.json", data: JSON.stringify(data, null, 2) }, { name: "import_track.py", data: await readFile(script("import_track.py")) }, { name: "README.txt", data: readme }];
     return { data: zip(files), files, warnings: [] };
   }),
   // One script brings in every piece and puts it in its place.
   layout: async (places) => [
-    { name: "import_whole_layout.py", data: await readFile(join(import.meta.dirname, "import_whole_layout.py")) },
+    { name: "import_whole_layout.py", data: await readFile(script("import_whole_layout.py")) },
     { name: "layout.json", data: JSON.stringify({ format: 1, pieces: places }, null, 2) },
   ],
 };

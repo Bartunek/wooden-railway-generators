@@ -5,9 +5,10 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { validateLayout, validateSpec, type Result } from "../shared/spec.ts";
-import type { BuildService } from "./builds.ts";
+import type { BuildResult, BuildService } from "./builds.ts";
 import { ApiError, toApiError } from "./errors.ts";
 import { exportLayout, exportPiece, listExports, type ExportFile } from "./exports/index.ts";
+import { Patience } from "./patience.ts";
 
 const BODY_LIMIT = 1024 * 1024;
 const TYPES: Record<string, string> = {
@@ -16,11 +17,17 @@ const TYPES: Record<string, string> = {
   ".wasm": "application/wasm", ".glb": "model/gltf-binary", ".hdr": "application/octet-stream", ".txt": "text/plain; charset=utf-8", ".map": "application/json",
 };
 
-interface HttpOptions {
+export interface HttpOptions {
   service: BuildService;
   /** Folder of the built web app, served when it exists. */
   web?: string;
+  /** Set on a public web server: any host name is fine then, but still only requests from the app's own pages. */
+  hosted?: boolean;
+  /** Set together with `hosted`: answers slow requests with 202 and a job number. */
+  patience?: Patience<Answer>;
 }
+
+type Answer = { built: BuildResult } | { file: ExportFile };
 
 export function createApi(options: HttpOptions): Server {
   const server = createServer((request, response) => {
@@ -39,8 +46,8 @@ export function createApi(options: HttpOptions): Server {
 async function handle(options: HttpOptions, request: IncomingMessage, response: ServerResponse): Promise<void> {
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("Cross-Origin-Resource-Policy", "same-origin");
-  refuseForeign(request);
-  const { service } = options;
+  const { service, hosted = false } = options;
+  refuseForeign(request, hosted);
   const path = (request.url ?? "/").split(/[?#]/, 1)[0]!;
   if (!path.startsWith("/")) throw new ApiError(400, "address", "This is not an address on this server.");
   const method = request.method ?? "GET";
@@ -54,25 +61,35 @@ async function handle(options: HttpOptions, request: IncomingMessage, response: 
   if (route === "GET /api/health") {
     try {
       const { version, path: cli } = await service.solidcraft();
-      return send(response, 200, { ok: true, solidcraft: { found: true, version, path: cli } });
+      return send(response, 200, { ok: true, solidcraft: { found: true, version, ...(hosted ? {} : { path: cli }) } });
     } catch (e) {
       return send(response, 200, { ok: false, solidcraft: { found: false, version: null }, message: (e as Error).message });
     }
   }
+  const answer = async (work: (signal: AbortSignal) => Promise<Answer>) => reply(response, await (options.patience ? options.patience.start(work, gone.signal) : work(gone.signal)));
   if (route === "GET /api/exports") return send(response, 200, listExports());
   if (route === "POST /api/build") {
     const body = await readJson(request, ["spec", "detail"]);
     const detail = body["detail"] ?? "draft";
     if (detail !== "draft" && detail !== "fine") throw new ApiError(422, "invalid", '"detail" must be "draft" or "fine".', [{ path: "detail", code: "enum", message: 'Must be "draft" or "fine".' }]);
-    return send(response, 200, await service.build(valid(validateSpec(body["spec"])), detail, gone.signal));
+    const spec = valid(validateSpec(body["spec"]));
+    return answer(async (signal) => ({ built: await service.build(spec, detail, signal) }));
   }
   if (route === "POST /api/export") {
     const body = await readJson(request, ["spec", "target", "options"]);
-    return download(response, await exportPiece(service, valid(validateSpec(body["spec"])), body["target"], body["options"], gone.signal));
+    const spec = valid(validateSpec(body["spec"]));
+    return answer(async (signal) => ({ file: await exportPiece(service, spec, body["target"], body["options"], signal) }));
   }
   if (route === "POST /api/export-layout") {
     const body = await readJson(request, ["layout", "target", "options"]);
-    return download(response, await exportLayout(service, valid(validateLayout(body["layout"])), body["target"], body["options"], gone.signal));
+    const layout = valid(validateLayout(body["layout"]));
+    return answer(async (signal) => ({ file: await exportLayout(service, layout, body["target"], body["options"], signal) }));
+  }
+  const job = /^GET \/api\/jobs\/([0-9a-f-]{36})$/.exec(route);
+  if (job && options.patience) {
+    const asked = options.patience.ask(job[1]!, gone.signal);
+    if (!asked) throw new ApiError(404, "not-found", "This work was given up. Start it again.");
+    return reply(response, await asked);
   }
   const file = /^GET \/api\/builds\/([0-9a-f]{24})\/(model\.glb|edges\.json)$/.exec(route);
   if (file) {
@@ -89,11 +106,11 @@ async function handle(options: HttpOptions, request: IncomingMessage, response: 
  * Stops other web sites, and pages on other ports of this computer, from using this server through the user's browser, also with
  * a DNS name that points here. The app is served from here, and Vite's proxy presents itself as this server, so nothing else is needed.
  */
-function refuseForeign(request: IncomingMessage): void {
+function refuseForeign(request: IncomingMessage, hosted: boolean): void {
   const { host = "", origin } = request.headers;
-  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i.test(host)) throw new ApiError(403, "forbidden-host", "This server only answers on localhost.");
+  if (!hosted && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i.test(host)) throw new ApiError(403, "forbidden-host", "This server only answers on localhost.");
   const site = request.headers["sec-fetch-site"];
-  const foreign = origin !== undefined ? origin.toLowerCase() !== `http://${host.toLowerCase()}` : site !== undefined && site !== "same-origin" && site !== "none" && request.headers["sec-fetch-mode"] !== "navigate";
+  const foreign = origin !== undefined ? origin.toLowerCase() !== `${hosted ? "https" : "http"}://${host.toLowerCase()}` : site !== undefined && site !== "same-origin" && site !== "none" && request.headers["sec-fetch-mode"] !== "navigate";
   if (foreign) throw new ApiError(403, "forbidden-origin", "Only the app itself may use this server. Requests from other pages are refused.");
 }
 
@@ -128,6 +145,12 @@ function send(response: ServerResponse, status: number, body: unknown): void {
   const data = Buffer.from(JSON.stringify(body));
   response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Content-Length": data.length, "Cache-Control": "no-store", ...(status === 413 ? { Connection: "close" } : {}) });
   response.end(data);
+}
+
+function reply(response: ServerResponse, answer: Answer | { job: string }): void {
+  if ("job" in answer) send(response, 202, answer);
+  else if ("built" in answer) send(response, 200, answer.built);
+  else download(response, answer.file);
 }
 
 function download(response: ServerResponse, { name, type, data, warnings }: ExportFile): void {

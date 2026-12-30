@@ -51,6 +51,10 @@ A layout exports each different piece once, with quantities. Left and right curv
 
 The sources are in [docs/research/track-dimensions.md](docs/research/track-dimensions.md) and [docs/research/brio-dimensions.md](docs/research/brio-dimensions.md).
 
+## Public web site
+
+The same app runs at https://wooden-track-generator.netlify.app without an installation. Netlify builds it from the `main` branch: `netlify.toml` and `netlify/` hold the settings, a server entry, and a script that fetches one fixed release of SolidCraft for Linux. The server sleeps after a few quiet minutes, so the first model can take some seconds.
+
 ## Folders
 
 | Folder | Contents |

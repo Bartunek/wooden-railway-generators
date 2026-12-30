@@ -45,6 +45,10 @@ There is no evidence that trains follow multiples of the track lengths, so the a
 
 Each package has a README or notes with fits, hardware and assembly. A train exports one file or folder per different vehicle, with quantities.
 
+## Public web site
+
+The same app runs at https://wooden-train-generator.netlify.app without an installation. Netlify builds it from the `main` branch: `netlify.toml` and `netlify/` hold the settings, a server entry, and a script that fetches one fixed release of SolidCraft for Linux. The server sleeps after a few quiet minutes, so the first model can take some seconds.
+
 ## Folders
 
 | Folder | Contents |

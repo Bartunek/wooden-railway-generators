@@ -38,6 +38,7 @@
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^6.0.0",
     "@fontsource-variable/national-park": "^6.0.1",
+    "@netlify/server": "^0.2.4",
     "clipper2-ts": "^3.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
