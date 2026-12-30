@@ -1,189 +1,83 @@
-/** Where pieces and track pieces go. Plan view in mm: x forward, y left, like the model. Pure. */
-import { COMPAT, STRAIGHTS } from "../../../shared/compat.ts";
-import { couplerRounding } from "../../../shared/catalog.ts";
-import { measure } from "../../../shared/hints.ts";
-import type { PieceSpec } from "../../../shared/spec.ts";
+/** Where pieces and scenery go in the picture. Plan in mm: x forward, y left, z up from the table, like the model. Pure. */
+import { linesOf, placeLayout, type EndRef } from "../../../shared/layout.ts";
+import { compose, pointOn, reverse, routeLength, step, type JoinKind, type Pose, type Route } from "../../../shared/routes.ts";
+import type { LayoutSpec, PieceSpec } from "../../../shared/spec.ts";
 
-export type TrackShape = "straight" | "small" | "large";
-export interface Pose {
-  x: number;
-  y: number;
-  /** Heading, counter-clockwise from +x, in radians. */
-  angle: number;
-}
+export type { Pose };
+export const ORIGIN: Pose = { x: 0, y: 0, z: 0, angle: 0 };
 
-/**
- * The path runs backwards from the leading end: a curve to the left of up to four pieces, then straight track.
- * `at(s)` gives the point s mm behind the front of the curve, and the direction of travel there.
- */
-export interface Path {
-  radius: number;
-  curveLength: number;
-  at(s: number): Pose;
-}
-
-export function makePath(shape: TrackShape, pieces = 0): Path {
-  if (shape === "straight") return { radius: Infinity, curveLength: 0, at: (s) => ({ x: -s, y: 0, angle: 0 }) };
-  const R = COMPAT[shape === "small" ? "curveSmallRadius" : "curveLargeRadius"].nominal;
-  const turn = (pieces * Math.PI) / 4;
-  const curveLength = R * turn;
-  return {
-    radius: R,
-    curveLength,
-    // Centre at (0, R); the curve ends (layout front) at angle `turn`, and starts at the origin, heading +x.
-    at: (s) => {
-      if (s > curveLength) return { x: curveLength - s, y: 0, angle: 0 };
-      const a = turn - s / R;
-      return { x: R * Math.sin(a), y: R * (1 - Math.cos(a)), angle: a };
-    },
-  };
-}
-
-const bisect = (low: number, high: number, tooFar: (v: number) => boolean): number => {
-  for (let i = 0; i < 48; i++) {
-    const middle = (low + high) / 2;
-    if (tooFar(middle)) high = middle;
-    else low = middle;
-  }
-  return (low + high) / 2;
-};
-
-/** The pose of a rigid piece with both axle middles on the path, front axle at s. */
-export function poseOn(path: Path, wheelbase: number, s: number): Pose {
-  const front = path.at(s);
-  const rear = path.at(bisect(s, s + 2 * wheelbase, (t) => { const p = path.at(t); return Math.hypot(p.x - front.x, p.y - front.y) > wheelbase; }));
-  return { x: (front.x + rear.x) / 2, y: (front.y + rear.y) / 2, angle: Math.atan2(front.y - rear.y, front.x - rear.x) };
-}
-
-const along = (pose: Pose, distance: number, side = 0) => ({ x: pose.x + Math.cos(pose.angle) * distance - Math.sin(pose.angle) * side, y: pose.y + Math.sin(pose.angle) * distance + Math.cos(pose.angle) * side });
-
-/** Half the width of the flat end of a coupler, or of the body if it has none. */
-export const endHalfWidth = (spec: PieceSpec): number => (spec.options.coupler === "none" ? spec.params.bodyWidth / 2 - spec.params.cornerRadius : measure(spec).couplerHousingDiameter / 2);
-
-/** Rounding of that end's rim. */
-export const endRounding = (spec: PieceSpec): number => (spec.options.coupler === "none" ? 0 : couplerRounding(spec.params.couplerWall));
-
-export interface Placed {
-  pose: Pose;
-  /** Sideways distance between this piece's front magnet and the one it meets, 0 for the first piece. */
-  offset: number;
-}
-
-/**
- * Couples the pieces, first one in front. On straight track the magnet faces lie flat on each other. In a curve they
- * are at an angle: they touch at their inner edge, and neither reaches into the other.
- */
-export function placeTrain(specs: PieceSpec[], path: Path, lead = 0): Placed[] {
-  const placed: Placed[] = [];
-  let s = lead;
-  for (const [i, spec] of specs.entries()) {
-    const half = measure(spec).totalLength / 2;
-    const { wheelbase } = spec.params;
-    const before = placed[i - 1];
-    if (!before) {
-      s = lead + half - wheelbase / 2;
-      placed.push({ pose: poseOn(path, wheelbase, s), offset: 0 });
-      continue;
-    }
-    const previous = specs[i - 1]!;
-    const reach = -measure(previous).totalLength / 2;
-    const [r0, r1] = [endRounding(previous), endRounding(spec)];
-    const [w0, w1] = [endHalfWidth(previous) - r0, endHalfWidth(spec) - r1];
-    /** How far the front end reaches past the rear end in front of it. */
-    const overlap = (t: number) => {
-      const pose = poseOn(path, wheelbase, t);
-      const heading = (pose.angle + before.pose.angle) / 2;
-      // Two straight-edged shapes are apart as soon as one direction separates them.
-      const past = [before.pose.angle, heading, pose.angle].map((angle) => {
-        const on = (p: { x: number; y: number }) => p.x * Math.cos(angle) + p.y * Math.sin(angle);
-        return Math.max(on(along(pose, half - r1, w1)), on(along(pose, half - r1, -w1))) + r1 - Math.min(on(along(before.pose, reach + r0, w0)), on(along(before.pose, reach + r0, -w0))) + r0;
-      });
-      const across = (p: { x: number; y: number }) => p.y * Math.cos(heading) - p.x * Math.sin(heading);
-      return { along: Math.min(...past), side: across(along(pose, half)) - across(along(before.pose, reach)) };
-    };
-    const rearAxle = s + previous.params.wheelbase;
-    s = bisect(rearAxle, rearAxle + 3 * half + measure(previous).totalLength, (t) => overlap(t).along < 0);
-    placed.push({ pose: poseOn(path, wheelbase, s), offset: Math.abs(overlap(s).side) });
-  }
-  return placed;
-}
-
-export interface TrackPiece {
-  kind: "straight" | "curve";
-  length: number;
-  /** Rear end of the piece and its heading there. */
+/** A straight of bought track at an open end, for the picture only. */
+export interface Neighbour {
+  /** Its end face, heading away from the piece. */
   start: Pose;
-  radius: number;
-  angle: number;
-}
-
-export interface Placement {
-  pieces: Placed[];
-  track: TrackPiece[];
-  /** Length of track the layout covers, measured along its middle from the first face to the last. */
   length: number;
+  /** What the bought piece has at this end. */
+  join: JoinKind;
+}
+export interface Ring extends EndRef {
+  pose: Pose;
+  join: JoinKind;
+}
+export interface Placement {
+  /** One for each shown piece. */
+  poses: Pose[];
+  neighbours: Neighbour[];
+  /** Open ends that can be clicked. */
+  rings: Ring[];
 }
 
-/** Everything on track, moved so that the middle of the layout is at the origin. */
-export function place(specs: PieceSpec[], shape: TrackShape): Placement {
-  // While the first models are still being built.
-  if (specs.length === 0) return { pieces: [], track: [], length: 0 };
-  const total = specs.reduce((sum, v) => sum + measure(v).totalLength, 0);
-  const margin = 24;
-  const R = shape === "straight" ? 0 : COMPAT[shape === "small" ? "curveSmallRadius" : "curveLargeRadius"].nominal;
-  const pieces = R ? Math.max(1, Math.min(4, Math.ceil((total + 2 * margin) / ((R * Math.PI) / 4)))) : 0;
-  const path = makePath(shape, pieces);
-  const slack = path.curveLength > total ? (path.curveLength - total) / 2 : margin;
-  const track: TrackPiece[] = [];
-  for (let i = 0; i < pieces; i++) track.push({ kind: "curve", length: (R * Math.PI) / 4, start: path.at(path.curveLength - (i * R * Math.PI) / 4), radius: R, angle: Math.PI / 4 });
+const NEIGHBOUR = 108;
+const other = (join: JoinKind): JoinKind => (join === "peg" ? "socket" : join === "socket" ? "peg" : "plain");
+const neighbourAt = (pose: Pose, join: JoinKind): Neighbour => ({ start: pose, length: NEIGHBOUR, join: other(join) });
 
-  let lead = slack;
-  const straight = Math.max(0, total + slack + margin - path.curveLength);
-  if (straight > 0) {
-    // The fewest usual straights that hold the layout: 216, 144 and 108 long.
-    const lengths = fillStraights(straight);
-    const sum = lengths.reduce((a, b) => a + b, 0);
-    if (!R) lead = (sum - total) / 2;
-    let s = path.curveLength;
-    for (const length of lengths) {
-      s += length;
-      track.push({ kind: "straight", length, start: path.at(s), radius: 0, angle: 0 });
-    }
-  }
-  const pieces = placeTrain(specs, path, lead);
-  const length = coveredLength(specs, pieces, path);
-  // Turned so that the layout as a whole points forward.
-  const turn = -Math.atan2(pieces[0]!.pose.y - pieces.at(-1)!.pose.y + Math.sin(pieces[0]!.pose.angle), pieces[0]!.pose.x - pieces.at(-1)!.pose.x + Math.cos(pieces[0]!.pose.angle));
-  const turned = (p: Pose): Pose => ({ x: p.x * Math.cos(turn) - p.y * Math.sin(turn), y: p.x * Math.sin(turn) + p.y * Math.cos(turn), angle: p.angle + turn });
-  const poses = pieces.map((v) => turned(v.pose));
-  const middle = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2;
-  const [cx, cy] = [middle(poses.map((p) => p.x)), middle(poses.map((p) => p.y))];
+/** One piece where it was drawn. */
+export function placeOne(spec: PieceSpec | undefined, neighbours: boolean): Placement {
+  if (!spec) return { poses: [], neighbours: [], rings: [] };
+  const ends = linesOf(spec).ends.filter((e) => !(spec.archetype === "buffer" && e.id === "B"));
+  return { poses: [ORIGIN], neighbours: neighbours ? ends.map((e) => neighbourAt(e.pose, e.join)) : [], rings: [] };
+}
+
+/** The whole layout, moved so that its middle is above the origin. */
+export function placeAll(layout: LayoutSpec, neighbours: boolean): Placement {
+  const placed = placeLayout(layout);
+  const points = layout.pieces.flatMap(({ spec }, i) => {
+    const { routes } = linesOf(spec);
+    return routes.length ? routes.flatMap((r) => [0, 0.5, 1].map((t) => compose(placed.poses[i]!, pointOn(r, t * routeLength(r))))) : [placed.poses[i]!];
+  });
+  const middle = (pick: (p: Pose) => number) => (Math.min(...points.map(pick)) + Math.max(...points.map(pick))) / 2;
+  const [cx, cy] = [middle((p) => p.x), middle((p) => p.y)];
   const shift = (p: Pose): Pose => ({ ...p, x: p.x - cx, y: p.y - cy });
-  return { pieces: pieces.map((v, i) => ({ ...v, pose: shift(poses[i]!) })), track: track.map((t) => ({ ...t, start: shift(turned(t.start)) })), length };
-}
-
-/** From the first face to the last, along the middle of the track. */
-function coveredLength(specs: PieceSpec[], pieces: Placed[], path: Path): number {
-  const first = along(pieces[0]!.pose, measure(specs[0]!).totalLength / 2);
-  const last = along(pieces.at(-1)!.pose, -measure(specs.at(-1)!).totalLength / 2);
-  /** Distance behind the front end of the path of the point beside p. */
-  const beside = (p: { x: number; y: number }) => {
-    if (path.curveLength === 0 || p.x < 0 && p.y < path.radius) return path.curveLength - p.x;
-    const angle = Math.atan2(p.x, path.radius - p.y);
-    return path.curveLength - path.radius * (angle < -1e-9 ? angle + 2 * Math.PI : angle);
+  return {
+    poses: placed.poses.map(shift),
+    neighbours: neighbours ? placed.open.map((e) => neighbourAt(shift(e.pose), e.join)) : [],
+    rings: placed.open.map((e) => ({ piece: e.piece, end: e.end, pose: shift(e.pose), join: e.join })),
   };
-  return beside(last) - beside(first);
 }
 
-export function fillStraights(needed: number): number[] {
-  const sizes = STRAIGHTS.common.filter((l) => l >= 108).sort((a, b) => a - b);
-  const longest = sizes.at(-1)!;
-  const out: number[] = [];
-  let left = needed;
-  while (left > longest) {
-    out.push(longest);
-    left -= longest;
-  }
-  out.push(sizes.find((l) => l >= left) ?? longest);
-  return out;
+/** A point of a route that may lie beyond its ends, where the track is taken to go straight on. */
+function beyond(route: Route, s: number): Pose {
+  const total = routeLength(route);
+  if (s < 0) return step(route.start, s);
+  return s > total ? step(pointOn(route, total), s - total) : pointOn(route, s);
 }
+
+/** Both axles of a vehicle stand on the middle of the track. `pitch` in radians, up at the front. */
+export interface Vehicle {
+  pose: Pose;
+  pitch: number;
+  kind: "loco" | "wagon";
+}
+/** A toy train on the first track of a piece: a locomotive, and a wagon behind it if there is room. */
+export function trainOn(spec: PieceSpec, pose: Pose): Vehicle[] {
+  const route = linesOf(spec).routes[0];
+  if (!route) return [];
+  const total = routeLength(route);
+  const long = total > 150;
+  const front = Math.min(total - 14, total / 2 + (long ? 66 : 22));
+  const set = (kind: Vehicle["kind"], axle: number, base: number): Vehicle => {
+    const [a, b] = [beyond(route, axle), beyond(route, axle - base)];
+    return { kind, pose: compose(pose, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2, angle: Math.atan2(a.y - b.y, a.x - b.x) }), pitch: Math.atan2(a.z - b.z, Math.hypot(a.x - b.x, a.y - b.y)) };
+  };
+  return [set("loco", front, 40), ...(long ? [set("wagon", front - 40 - 50, 34)] : [])];
+}
+export const facing = reverse;

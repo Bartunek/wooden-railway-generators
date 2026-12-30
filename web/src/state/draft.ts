@@ -5,7 +5,9 @@
  * Only known keys are ever copied. What is no layout at all is refused. The server and the exports stay strict. Pure.
  */
 import { CATALOG, isArchetypeId, type OptionDef, type OptionValue } from "../../../shared/catalog.ts";
-import { MAX_JSON_LENGTH, MAX_NAME_LENGTH, MAX_PIECES, validateSpec, type LayoutSpec, type SpecIssue, type SpecOptions, type SpecParams, type PieceSpec } from "../../../shared/spec.ts";
+import { MAX_JSON_LENGTH, MAX_NAME_LENGTH, MAX_PIECES, endIds, validateSpec, type LayoutSpec, type SpecIssue, type LayoutItem, type PieceSpec } from "../../../shared/spec.ts";
+
+import type { EndId } from "../../../shared/routes.ts";
 
 const PLACEHOLDER = "Unnamed";
 type Plain = Record<string, unknown>;
@@ -92,7 +94,7 @@ class Reader {
     this.keys(params, type.params.map((d) => d.key), `${at}params`, "size", where);
     this.keys(options, type.options.map((d) => d.key), `${at}options`, "option", where);
     this.keys(colors, type.colors.map((d) => d.key), `${at}colors`, "colour", where);
-    const spec: PieceSpec = { version: 1, name: this.name(input, `${at}name`), archetype: id, params: {} as SpecParams, options: {} as SpecOptions, colors: {} };
+    const spec: PieceSpec = { version: 1, name: this.name(input, `${at}name`), archetype: id, params: {}, options: {}, colors: {} };
     for (const def of type.params) {
       const value = own(params, def.key);
       if (value === undefined) {
@@ -113,6 +115,26 @@ class Reader {
     return this.errors.length === before ? spec : null;
   }
 
+  /** Places that make no sense any more are let go: the piece then lies loose. */
+  places(items: { spec: PieceSpec; at: unknown }[]): LayoutItem[] {
+    const taken = new Set<string>();
+    const take = (...keys: string[]): boolean => !keys.some((k) => taken.has(k)) && keys.every((k) => taken.add(k));
+    return items.map(({ spec, at }, i) => {
+      if (at === null) return { spec, at };
+      const sound = ((): LayoutItem["at"] => {
+        if (!isObject(at)) return null;
+        const under = own(at, "under");
+        const target = isObject(under) ? under : at;
+        const [piece, end, mine] = [own(target, "piece"), own(target, "end"), own(at, "own")] as [number, EndId, EndId];
+        if (!Number.isInteger(piece) || piece < 0 || piece >= i || !endIds(items[piece]!.spec).includes(end) || isObject(under) !== (spec.archetype === "support")) return null;
+        if (isObject(under)) return take(`under ${piece}${end}`) ? { under: { piece, end } } : null;
+        return endIds(spec).includes(mine) && take(`${piece}${end}`, `${i}${mine}`) ? { piece, end, own: mine } : null;
+      })();
+      if (!sound) this.change(`Piece ${i + 1}: its place could not be read, so it lies loose.`);
+      return { spec, at: sound };
+    });
+  }
+
   version(o: Plain, path: string): void {
     const version = own(o, "version");
     if (version !== 1) this.refuse(path, "version", `Unsupported version ${show(version)}; this app reads version 1.`);
@@ -126,7 +148,7 @@ class Reader {
     // A file of one piece is welcome, too.
     if (Object.hasOwn(input, "archetype") && !Object.hasOwn(input, "pieces")) {
       const one = this.piece(input, "", "The piece");
-      return one && { version: 1, name: one.name, pieces: [one] };
+      return one && { version: 1, name: one.name, pieces: [{ spec: one, at: null }] };
     }
     this.version(input, "version");
     this.keys(input, ["version", "name", "pieces"], "", "field", "The layout");
@@ -135,8 +157,17 @@ class Reader {
     if (!Array.isArray(raw)) this.refuse("pieces", "type", "The pieces must be a list.");
     else if (raw.length < 1 || raw.length > MAX_PIECES) this.refuse("pieces", "size", `A layout needs 1 to ${MAX_PIECES} pieces, not ${raw.length}.`);
     else {
-      const pieces = raw.map((v: unknown, i) => this.piece(v, `pieces[${i}]`, `Piece ${i + 1}`));
-      if (pieces.every((v) => v !== null)) return { version: 1, name, pieces };
+      const items = raw.map((v: unknown, i) => {
+        const where = `Piece ${i + 1}`;
+        if (!isObject(v)) {
+          this.refuse(`pieces[${i}]`, "type", "A piece must be an object.");
+          return null;
+        }
+        this.keys(v, ["spec", "at"], `pieces[${i}]`, "field", where);
+        const spec = this.piece(own(v, "spec"), `pieces[${i}].spec`, where);
+        return spec && { spec, at: own(v, "at") };
+      });
+      if (items.every((v) => v !== null)) return { version: 1, name, pieces: this.places(items) };
     }
     return null;
   }

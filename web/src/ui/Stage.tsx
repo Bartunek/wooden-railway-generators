@@ -20,7 +20,7 @@ function shownPieces(s: app.AppState): ShownPiece[] {
   const list = s.view.scope === "piece" ? [selected] : layout.pieces.map((_, i) => i);
   return list.flatMap((i) => {
     const { model } = app.buildOf(ids[i]!);
-    return model ? [{ id: ids[i]!, model, spec: model.spec, colors: layout.pieces[i]!.colors }] : [];
+    return model ? [{ id: ids[i]!, index: i, model, spec: model.spec, colors: layout.pieces[i]!.spec.colors }] : [];
   });
 }
 
@@ -54,7 +54,7 @@ export function Stage({ onThumbs }: { onThumbs(thumbs: Record<string, string>): 
   const { layout, ids, selected } = s.history.present;
   const technical = view.mode === "technical";
   const shown = shownPieces(s);
-  const spec = layout.pieces[selected]!;
+  const { spec } = layout.pieces[selected]!;
   const relevant = view.scope === "piece" ? [selected] : ids.map((_, i) => i);
   const states = relevant.map((i) => app.buildOf(ids[i]!));
   const busy = states.filter((b) => b.busy).length;
@@ -67,6 +67,11 @@ export function Stage({ onThumbs }: { onThumbs(thumbs: Record<string, string>): 
         onView: setNamed,
         onPickPiece: (i) => app.selectPiece(i),
         onPickParam: goToParam,
+        onPickEnd: ({ piece, end }) => {
+          const { history, target } = app.getState();
+          const id = history.present.ids[piece]!;
+          app.set({ target: target?.id === id && target.end === end ? null : { id, end } });
+        },
         bars: () => {
           const all = canvas.current!.getBoundingClientRect();
           const boxes = (names: string[]) => names.flatMap((n) => canvas.current!.closest(".stage")!.querySelector(n)?.getBoundingClientRect() ?? []).filter((r) => r.bottom > all.top && r.top < all.bottom);
@@ -93,8 +98,8 @@ export function Stage({ onThumbs }: { onThumbs(thumbs: Record<string, string>): 
   useEffect(() => {
     // The old picture stays until there is something new to show.
     if (shown.length === 0 && viewer.current?.input) return;
-    viewer.current?.show({ ...view, pieces: shown, selected: view.scope === "piece" ? 0 : selected, hidden: s.hidden, highlight: s.highlight, param: s.param });
-  }, [s.history.present, s.models, view, s.hidden, s.highlight, s.param, life]);
+    viewer.current?.show({ ...view, pieces: shown, layout, selected, target: s.target && ids.includes(s.target.id) ? { piece: ids.indexOf(s.target.id), end: s.target.end } : null, hidden: s.hidden, highlight: s.highlight, param: s.param });
+  }, [s.history.present, s.models, view, s.hidden, s.highlight, s.param, s.target, life]);
 
   // Small pictures for the strip, one at a time while nothing else happens.
   const thumbs = useRef<Record<string, { key: string; url: string }>>({});
@@ -107,11 +112,11 @@ export function Stage({ onThumbs }: { onThumbs(thumbs: Record<string, string>): 
         const { model } = app.buildOf(id);
         const old = thumbs.current[id];
         if (!model || !viewer.current?.input) { if (old) next[id] = old; continue; }
-        const colors = layout.pieces[i]!.colors;
+        const { colors } = layout.pieces[i]!.spec;
         const key = model.id + JSON.stringify(colors);
         if (old?.key === key) { next[id] = old; continue; }
         const same = Object.values({ ...thumbs.current, ...next }).find((t) => t.key === key);
-        next[id] = same ?? { key, url: viewer.current.thumbnail({ id, model, spec: model.spec, colors }, 208, 116) };
+        next[id] = same ?? { key, url: viewer.current.thumbnail({ id, index: i, model, spec: model.spec, colors }, 208, 116) };
         changed = true;
       }
       if (Object.keys(thumbs.current).some((id) => !next[id])) changed = true;
@@ -123,6 +128,7 @@ export function Stage({ onThumbs }: { onThumbs(thumbs: Record<string, string>): 
 
   const look = (name: ViewName) => viewer.current?.look(name, calm() ? 0 : 420);
   const box = shown[0]?.model.box;
+  const middleOf = (axis: SectionAxis) => (box ? Math.round(axis === "z" && box.max.z < 20 ? box.max.z - 1.5 : (box.min[axis] + box.max[axis]) / 2) : 0);
   const range = (axis: SectionAxis): [number, number] => (box ? [Math.ceil(box.min[axis]) + 1, Math.floor(box.max[axis]) - 1] : [-40, 40]);
   // The drawing and its title block always speak of the same model, also while a new one is being built.
   const drawn = shown[0]?.spec ?? null;
@@ -145,11 +151,6 @@ export function Stage({ onThumbs }: { onThumbs(thumbs: Record<string, string>): 
           <button type="button" aria-pressed={view.scope === "piece"} onClick={() => app.setView({ scope: "piece" })}>This piece</button>
           <button type="button" aria-pressed={view.scope === "layout"} onClick={() => app.setView({ scope: "layout" })}>Whole layout</button>
         </div>
-        {view.scope === "layout" && (
-          <div className="segments" role="group" aria-label="Track">
-            {([["straight", "Straight"], ["small", "Small curve"], ["large", "Large curve"]] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={view.shape === key} onClick={() => app.setView({ shape: key })}>{label}</button>)}
-          </div>
-        )}
       </div>
 
       <div className="stage-views" role="group" aria-label="Look from">
@@ -164,25 +165,27 @@ export function Stage({ onThumbs }: { onThumbs(thumbs: Record<string, string>): 
             <label className="check"><input type="checkbox" checked={view.dimensions} onChange={(e) => app.setView({ dimensions: e.target.checked })} />Dimensions</label>
             {view.scope === "piece" ? (
               <>
-                <label className="check" title="Track cross-section, bridge and tunnel"><input type="checkbox" checked={view.clearance} onChange={(e) => app.setView({ clearance: e.target.checked })} />Track and tunnel</label>
-                <label className="check"><input type="checkbox" checked={view.section !== null} onChange={(e) => app.setView({ section: e.target.checked ? { axis: "y", at: 0 } : null })} />Section</label>
+                <label className="check" title="The space bought trains need over the track"><input type="checkbox" checked={view.clearance} onChange={(e) => app.setView({ clearance: e.target.checked })} />Space for trains</label>
+                <label className="check"><input type="checkbox" checked={view.section !== null} onChange={(e) => app.setView({ section: e.target.checked ? { axis: "z", at: middleOf("z") } : null })} />Section</label>
                 {view.section && (
                   <span className="section-tools">
-                    <select aria-label="Cut direction" value={view.section.axis} onChange={(e) => { const axis = e.target.value as SectionAxis; app.setView({ section: { axis, at: axis === "z" ? 12 : 0 } }); }}>
+                    <select aria-label="Cut direction" value={view.section.axis} onChange={(e) => { const axis = e.target.value as SectionAxis; app.setView({ section: { axis, at: middleOf(axis) } }); }}>
                       <option value="y">Lengthwise</option><option value="x">Across</option><option value="z">Level</option>
                     </select>
                     <input type="range" aria-label="Cut position" min={range(view.section.axis)[0]} max={range(view.section.axis)[1]} step={0.5} value={view.section.at} onChange={(e) => app.setView({ section: { ...view.section!, at: Number(e.target.value) } })} />
                     <output>{showNumber(view.section.at)}</output>
                   </span>
                 )}
-                <label className="check explode">Explode<input type="range" min={0} max={1} step={0.02} value={view.explode} onChange={(e) => app.setView({ explode: Number(e.target.value) })} /></label>
+                {spec.archetype === "buffer" || spec.archetype === "roadcrossing" ? <label className="check explode">Explode<input type="range" min={0} max={1} step={0.02} value={view.explode} onChange={(e) => app.setView({ explode: Number(e.target.value) })} /></label> : null}
               </>
-            ) : <label className="check"><input type="checkbox" checked={view.track} onChange={(e) => app.setView({ track: e.target.checked })} />Track</label>}
+            ) : null}
+            <label className="check" title="Bought track at the open ends"><input type="checkbox" checked={view.neighbours} onChange={(e) => app.setView({ neighbours: e.target.checked })} />Bought track</label>
           </>
         ) : (
           <>
             <div className="segments" role="group" aria-label="Light">{(Object.keys(MOODS) as MoodName[]).map((key) => <button key={key} type="button" title={MOODS[key].note} aria-pressed={view.mood === key} onClick={() => app.setView({ mood: key })}>{MOODS[key].label}</button>)}</div>
-            <label className="check"><input type="checkbox" checked={view.track} onChange={(e) => app.setView({ track: e.target.checked })} />Track</label>
+            <label className="check" title="Bought track at the open ends"><input type="checkbox" checked={view.neighbours} onChange={(e) => app.setView({ neighbours: e.target.checked })} />Bought track</label>
+            <label className="check" title="A toy train, for scale"><input type="checkbox" checked={view.train} onChange={(e) => app.setView({ train: e.target.checked })} />Train</label>
           </>
         )}
       </div>
@@ -191,14 +194,15 @@ export function Stage({ onThumbs }: { onThumbs(thumbs: Record<string, string>): 
         <dl className="title-block">
           <div className="wide"><dt>Title</dt><dd>{spec.name || "No name"}</dd></div>
           <div><dt>Type</dt><dd>{CATALOG[(drawn ?? spec).archetype].label}</dd></div>
-          <div><dt>Size</dt><dd>{m && drawn ? `${showSize(m.totalLength)} × ${showSize(drawn.params.bodyWidth)} × ${showSize(m.overallHeight)}` : "no model yet"}</dd></div>
+          <div><dt>Size</dt><dd>{m && drawn ? m.size.map(showSize).join(" × ") : "no model yet"}</dd></div>
           <div><dt>Units</dt><dd>mm</dd></div>
-          <div className="wide"><dt>Heights from</dt><dd>groove floor</dd></div>
+          <div className="wide"><dt>Heights from</dt><dd>the table</dd></div>
         </dl>
       )}
 
       <div className="stage-status" aria-live="polite">
         {busy > 0 && shown.length > 0 && <span className="working"><i />Updating{busy > 1 ? ` ${busy} pieces` : ""}{seconds > 2 ? `, ${seconds} s` : ""}</span>}
+        {s.target && <span className="working pick"><Icon name="plus" size={14} />Pick a piece from the list: it goes to the red ring.</span>}
         {impossible && <button type="button" className="status-bad" onClick={() => app.set({ tab: "fit" })}><Icon name="bad" size={16} />Not possible like this. {shown.length > 0 && "You see the last good model."}</button>}
       </div>
       {shown.length === 0 && !failed && !error && (

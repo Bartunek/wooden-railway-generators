@@ -98,7 +98,7 @@ function makeStack(sections: Sections, axis: Axis, edges: number[], volume: numb
 /** Lower is better. One loose piece weighs as much as 4 % of the volume in the wrong place, a tiny one twice as much more. */
 const cost = (s: Stack): number => s.error + 0.04 * s.extra + 0.08 * s.tiny + 0.005 * s.slabs.length;
 
-export async function bestStack(mesh: BodyMesh, part: PartInfo, box: { min: Vec3; max: Vec3; volume: number }, sheet: number, axes: readonly Axis[], pause: () => Promise<void>): Promise<Stack> {
+export async function bestStack(mesh: BodyMesh, box: { min: Vec3; max: Vec3; volume: number }, sheet: number, axes: readonly Axis[], pause: () => Promise<void>): Promise<Stack> {
   let best: Stack | null = null;
   for (const axis of axes) {
     const { index } = AXES[axis];

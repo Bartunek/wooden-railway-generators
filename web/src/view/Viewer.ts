@@ -2,11 +2,11 @@
 import * as THREE from "three";
 import type { Vec3 } from "../../../model/types.ts";
 import { COMPAT } from "../../../shared/compat.ts";
-import { measure } from "../../../shared/hints.ts";
+import { footprint, type EndRef } from "../../../shared/layout.ts";
 import { layoutDims, pieceDims } from "./dims.ts";
-import { drawDims, drawNote, INK, spreadBadges, type Frame, type Label } from "./drawDims.ts";
+import { drawCallouts, drawDims, drawNote, drawRing, INK, spreadBadges, type Frame, type Label } from "./drawDims.ts";
 import type { ViewInput } from "./input.ts";
-import { place, type Placement } from "./layout.ts";
+import { ORIGIN, placeAll, placeOne, type Placement } from "./layout.ts";
 import { lineFrame } from "./lines.ts";
 import { FOV, namedView, orientation, projected, Rig, VIEWS, type CameraPose, type Margin, type ViewName } from "./rig.ts";
 import { Accumulator, RealisticScene } from "./realistic.ts";
@@ -16,6 +16,7 @@ export interface ViewerEvents {
   onView(view: ViewName | null): void;
   onPickPiece(index: number): void;
   onPickParam(key: string): void;
+  onPickEnd(end: EndRef): void;
   onLost(): void;
   /** CSS pixels at the top and the bottom that buttons cover. */
   bars(): { top: number; bottom: number };
@@ -42,8 +43,10 @@ export class Viewer {
   readonly #abort = new AbortController();
   readonly #watch: ResizeObserver;
   input: ViewInput | null = null;
-  layout: Placement = { pieces: [], track: [], length: 0 };
+  layout: Placement = { poses: [], neighbours: [], rings: [] };
   #labels: Label[] = [];
+  /** Open ends as they stand on the screen. */
+  #rings: { x: number; y: number; end: EndRef }[] = [];
   #width = 1;
   #height = 1;
   #dirty = true;
@@ -96,24 +99,21 @@ export class Viewer {
     const boxBefore = this.box();
     const whole = boxBefore !== null && this.#isWhole(boxBefore, 2);
     this.input = input;
-    const specs = input.pieces.map((v) => v.spec);
-    this.layout = input.scope === "piece"
-      ? { pieces: input.pieces.map(() => ({ pose: { x: 0, y: 0, angle: 0 }, offset: 0 })), track: straightUnder(specs[0]), length: 0 }
-      : place(specs, input.shape);
+    this.layout = input.scope === "piece" ? placeOne(input.pieces[0]?.spec, input.neighbours) : this.#onlyShown(input);
     this.technical.update(input, this.layout, this.renderer.getPixelRatio());
     this.realistic.update(input, this.layout);
-    this.rig.reach = 200 + this.layout.track.reduce((sum, t) => sum + t.length, 0);
     const box = this.box();
+    this.rig.reach = 300 + (box ? box.getSize(new THREE.Vector3()).length() : 0);
     if (!box) return;
     // Start with a good view, and fit again when something quite different is shown.
-    const what = `${input.scope}:${input.scope === "layout" ? input.shape + input.pieces.length : input.pieces[0]?.id}`;
+    const what = `${input.scope}:${input.scope === "layout" ? input.layout.pieces.length : input.pieces[0]?.id}`;
     const sameThing = this.#framed === what;
     if (!sameThing) {
       const first = this.#framed === "";
       this.#framed = what;
-      this.fit(first ? 0 : 450, first ? { azimuth: 142, elevation: 20 } : undefined);
+      this.fit(first ? 0 : 450, first ? { azimuth: 150, elevation: 38 } : undefined);
     }
-    const around = JSON.stringify([input.dimensions, input.clearance, input.explode > 0]);
+    const around = JSON.stringify([input.dimensions, input.clearance, input.explode > 0, input.neighbours, input.train]);
     const aroundChanged = this.#around !== around && this.#around !== "";
     this.#around = around;
     if (sameThing && before && boxBefore) {
@@ -134,14 +134,13 @@ export class Viewer {
     if (!input || input.pieces.length === 0) return null;
     const box = new THREE.Box3();
     for (const [i, v] of input.pieces.entries()) {
-      const { x, y, angle } = this.layout.pieces[i]!.pose;
+      const { x, y, z: up, angle } = this.layout.poses[i]!;
       const b = v.model.box;
       for (const px of [b.min.x, b.max.x]) for (const py of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z])
-        box.expandByPoint(toWorld([x + px * Math.cos(angle) - py * Math.sin(angle), y + px * Math.sin(angle) + py * Math.cos(angle), z]));
+        box.expandByPoint(toWorld([x + px * Math.cos(angle) - py * Math.sin(angle), y + px * Math.sin(angle) + py * Math.cos(angle), up + z]));
     }
     if (input.clearance && input.mode === "technical" && input.scope === "piece") {
-      const [x, y] = [box.max.x + 6, COMPAT.tunnelArchRadius.nominal];
-      box.expandByPoint(new THREE.Vector3(-x, -9, -y)).expandByPoint(new THREE.Vector3(x, COMPAT.bridgeAboveGrooveFloor.nominal, y));
+      box.expandByPoint(new THREE.Vector3(box.min.x - 6, box.max.y + 44, box.min.z - 9)).expandByPoint(new THREE.Vector3(box.max.x + 6, 0, box.max.z + 9));
     }
     if (input.explode > 0 && input.scope === "piece" && input.mode === "technical") box.expandByVector(new THREE.Vector3(30, 38, 22).multiplyScalar(input.explode));
     return box;
@@ -231,8 +230,16 @@ export class Viewer {
       this.#dirty = false;
       this.#average.count = 0;
       const ctx = this.#overlay.getContext("2d")!;
-      ctx.clearRect(0, 0, this.#overlay.width, this.#overlay.height);
+      const ratio = this.renderer.getPixelRatio();
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.clearRect(0, 0, this.#width, this.#height);
       this.#labels = [];
+      this.rig.apply(this.aspect);
+      this.rig.perspective.clearViewOffset();
+      this.#drawRings(ctx, (p) => {
+        const v = toWorld(p).project(this.rig.perspective);
+        return { x: ((v.x + 1) / 2) * this.#width, y: ((1 - v.y) / 2) * this.#height };
+      });
     }
     if (this.#average.count >= SAMPLES) return;
     const start = performance.now();
@@ -278,42 +285,65 @@ export class Viewer {
     const view = namedView(this.rig.pose);
     const single = input.scope === "piece";
     this.#labels = [];
-    if (single && input.clearance && (view === "front" || view === "side") && input.pieces[0]) this.#notes(ctx, frame, view, measure(input.pieces[0].spec).totalLength / 2 + 6);
+    if (single && input.clearance && (view === "front" || view === "side") && input.pieces[0]) this.#notes(ctx, frame, view);
     if (input.dimensions && !(single && input.explode > 0) && input.pieces.length > 0) {
-      const specs = input.pieces.map((v) => v.spec);
-      const dims = single ? pieceDims(specs[0]!, view, this.rig.pose.azimuth, input.clearance) : input.shape === "straight" ? layoutDims(specs, view) : [];
-      this.#labels = drawDims(ctx, dims, frame, input.param);
+      if (single) {
+        const { dims, callouts } = pieceDims(input.pieces[0]!.spec, view, this.rig.pose.azimuth);
+        this.#labels = drawDims(ctx, dims, frame, input.param);
+        this.#labels.push(...drawCallouts(ctx, callouts, frame, input.param, this.#labels));
+      } else {
+        const shown = input.pieces.map((v) => input.layout.pieces[v.index]!);
+        this.#labels = drawDims(ctx, layoutDims(footprint(this.layout.poses, shown), view), frame, null);
+      }
     }
     if (!single) this.#numbers(ctx, frame);
+    // A saved drawing has no buttons.
+    if (ctx === this.#overlay.getContext("2d")) this.#drawRings(ctx, (p) => frame.project(p));
   }
 
   /** What the clearance lines mean. */
-  #notes(ctx: CanvasRenderingContext2D, frame: Frame, view: "front" | "side", x: number): void {
+  #notes(ctx: CanvasRenderingContext2D, frame: Frame, view: "front" | "side"): void {
+    const box = this.input!.pieces[0]!.model.box;
+    const top = this.input!.pieces[0]!.spec.params["trackHeight"] ?? 0;
+    const safe = COMPAT.topAboveGrooveFloor.nominal - COMPAT.grooveDepth.nominal;
     const half = COMPAT.tunnelArchRadius.nominal;
-    const at = (z: number) => (view === "front" ? frame.project([0, half, z]) : frame.project([x, 0, z]));
-    const [safe, bridge] = [at(COMPAT.topAboveGrooveFloor.nominal), at(COMPAT.bridgeAboveGrooveFloor.nominal)];
-    const room = Math.abs(safe.y - bridge.y) > 17;
-    drawNote(ctx, `${COMPAT.bridgeAboveGrooveFloor.nominal} under a bridge`, bridge.x + 8, bridge.y - (room ? 0 : 8), "#2f6b46");
-    drawNote(ctx, `${COMPAT.topAboveGrooveFloor.nominal} safe height`, safe.x + 8, safe.y + (room ? 0 : 8), "#2f6b46");
-    if (view === "front") {
-      const track = frame.project([0, 20, -9]);
-      const wall = frame.project([0, half, COMPAT.topAboveGrooveFloor.nominal / 2 + 4]);
-      drawNote(ctx, `${half} each side,`, wall.x + 8, wall.y, "#2f6b46");
-      drawNote(ctx, "one published tunnel", wall.x + 8, wall.y + 16, "#2f6b46");
-      drawNote(ctx, `wooden track, ${COMPAT.trackWidth.nominal} wide`, track.x + 34, track.y - 6, "#7c5526");
+    const at = view === "front" ? frame.project([0, half, top + safe]) : frame.project([box.max.x, 0, top + safe]);
+    drawNote(ctx, `${safe} for bought trains`, at.x + 8, at.y, "#2f6b46");
+    if (view === "front") drawNote(ctx, `${half} each side, one published tunnel`, at.x + 8, at.y + 17, "#2f6b46");
+  }
+
+  /** Rings on the open ends of the layout. */
+  #drawRings(ctx: CanvasRenderingContext2D, project: (p: Vec3) => { x: number; y: number }): void {
+    const input = this.input!;
+    this.#rings = [];
+    if (input.scope !== "layout") return;
+    for (const { pose, piece, end } of this.layout.rings) {
+      const height = input.layout.pieces[piece]!.spec.params["trackHeight"] ?? 0;
+      const out = 13;
+      const p = project([pose.x + out * Math.cos(pose.angle), pose.y + out * Math.sin(pose.angle), pose.z + height]);
+      const active = input.target?.piece === piece && input.target.end === end;
+      drawRing(ctx, p.x, p.y, active);
+      this.#rings.push({ ...p, end: { piece, end } });
     }
+  }
+
+  /** Pieces whose first model is still being built have no place in the picture yet. */
+  #onlyShown(input: ViewInput): Placement {
+    const all = placeAll(input.layout, input.neighbours);
+    return { ...all, poses: input.pieces.map((v) => all.poses[v.index]!) };
   }
 
   /** Numbers over the pieces of a layout, the same as in the strip below. */
   #numbers(ctx: CanvasRenderingContext2D, frame: Frame): void {
     const input = this.input!;
     const at = spreadBadges(input.pieces.map((v, i) => {
-      const { x, y } = this.layout.pieces[i]!.pose;
-      const p = frame.project([x, y, v.model.box.max.z]);
-      return { x: p.x, y: p.y - 22 };
+      const { x, y, z, angle } = this.layout.poses[i]!;
+      const [mx, my] = [(v.model.box.min.x + v.model.box.max.x) / 2, (v.model.box.min.y + v.model.box.max.y) / 2];
+      const p = frame.project([x + mx * Math.cos(angle) - my * Math.sin(angle), y + mx * Math.sin(angle) + my * Math.cos(angle), z + v.model.box.max.z]);
+      return { x: p.x, y: p.y };
     }));
     for (const [i, p] of at.entries()) {
-      const on = i === input.selected;
+      const on = input.pieces[i]!.index === input.selected;
       ctx.beginPath();
       ctx.arc(p.x, p.y, 10.5, 0, 2 * Math.PI);
       ctx.fillStyle = on ? INK.text : INK.paper;
@@ -325,7 +355,7 @@ export class Viewer {
       ctx.font = '600 13px "National Park Variable", sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(String(i + 1), p.x, p.y + 1);
+      ctx.fillText(String(input.pieces[i]!.index + 1), p.x, p.y + 1);
     }
   }
 
@@ -378,10 +408,10 @@ export class Viewer {
     this.#thumbs ??= { scene: new RealisticScene(this.renderer, this.realistic), average: new Accumulator(), target: new THREE.WebGLRenderTarget(width, height) };
     const { scene, average, target } = this.#thumbs;
     target.setSize(width, height);
-    scene.update({ ...this.input!, mode: "realistic", scope: "piece", pieces: [piece], hidden: new Set(), track: false, mood: "studio" }, { pieces: [{ pose: { x: 0, y: 0, angle: 0 }, offset: 0 }], track: [], length: 0 });
+    scene.update({ ...this.input!, mode: "realistic", scope: "piece", pieces: [piece], hidden: new Set(), neighbours: false, train: false, mood: "studio" }, { poses: [ORIGIN], neighbours: [], rings: [] });
     const rig = new Rig();
     const { min, max } = piece.model.box;
-    rig.go(rig.frame(new THREE.Box3().setFromPoints([toWorld(min.toArray()), toWorld(max.toArray())]), { azimuth: 150, elevation: 14 }, width, height, { top: 7, bottom: 7, left: 7, right: 7 }), 0);
+    rig.go(rig.frame(new THREE.Box3().setFromPoints([toWorld(min.toArray()), toWorld(max.toArray())]), { azimuth: 152, elevation: 46 }, width, height, { top: 7, bottom: 7, left: 7, right: 7 }), 0);
     rig.apply(width / height);
     average.size(width, height);
     average.count = 0;
@@ -423,7 +453,7 @@ export class Viewer {
     on("pointermove", (e) => {
       const before = points.get(e.pointerId);
       if (!before) {
-        c.style.cursor = this.#labelAt(e.offsetX, e.offsetY) ? "pointer" : "";
+        c.style.cursor = this.#labelAt(e.offsetX, e.offsetY) || this.#ringAt(e.offsetX, e.offsetY) ? "pointer" : "";
         return;
       }
       const [dx, dy] = [e.offsetX - before.x, e.offsetY - before.y];
@@ -474,9 +504,15 @@ export class Viewer {
     return this.#labels.find((l) => l.param !== null && x >= l.x && x <= l.x + l.w && y >= l.y && y <= l.y + l.h);
   }
 
+  #ringAt(x: number, y: number) {
+    return this.#rings.find((r) => Math.hypot(r.x - x, r.y - y) <= 13);
+  }
+
   #click(x: number, y: number): void {
     const label = this.#labelAt(x, y);
     if (label) return this.#events.onPickParam(label.param!);
+    const ring = this.#ringAt(x, y);
+    if (ring) return this.#events.onPickEnd(ring.end);
     if (this.input?.scope !== "layout") return;
     this.rig.apply(this.aspect);
     const ray = new THREE.Raycaster();
@@ -484,17 +520,13 @@ export class Viewer {
     let best = Infinity;
     let hit = -1;
     for (const [i, v] of this.input.pieces.entries()) {
-      const { x: px, y: py, angle } = this.layout.pieces[i]!.pose;
-      const local = ray.ray.clone().applyMatrix4(new THREE.Matrix4().makeRotationX(-Math.PI / 2).multiply(new THREE.Matrix4().makeTranslation(px, py, 0)).multiply(new THREE.Matrix4().makeRotationZ(angle)).invert());
+      const { x: px, y: py, z: pz, angle } = this.layout.poses[i]!;
+      const local = ray.ray.clone().applyMatrix4(new THREE.Matrix4().makeRotationX(-Math.PI / 2).multiply(new THREE.Matrix4().makeTranslation(px, py, pz)).multiply(new THREE.Matrix4().makeRotationZ(angle)).invert());
       const p = local.intersectBox(v.model.box, new THREE.Vector3());
       const d = p ? p.distanceTo(local.origin) : Infinity;
-      if (d < best) [best, hit] = [d, i];
+      if (d < best) [best, hit] = [d, v.index];
     }
     if (hit >= 0) this.#events.onPickPiece(hit);
   }
 }
 
-function straightUnder(spec: ViewInput["pieces"][number]["spec"] | undefined): Placement["track"] {
-  const length = Math.max(144, spec ? measure(spec).totalLength + 40 : 0) > 144 ? 216 : 144;
-  return [{ kind: "straight", length, start: { x: -length / 2, y: 0, angle: 0 }, radius: 0, angle: 0 }];
-}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as app from "../state/app.ts";
 import * as doc from "../state/doc.ts";
 import { outOfRange } from "../state/draft.ts";
-import { checkIn } from "../state/fit.ts";
+import { check } from "../state/fit.ts";
 import { Catalogue } from "./Catalogue.tsx";
 import { Customiser } from "./Customiser.tsx";
 import { ExportDialog, NewDialog, PictureDialog } from "./Dialogs.tsx";
@@ -46,10 +46,10 @@ export function App() {
   const [dropping, setDropping] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const { layout, ids, selected } = s.history.present;
-  const spec = layout.pieces[selected]!;
+  const { spec } = layout.pieces[selected]!;
   const id = ids[selected]!;
-  const state = checkIn(layout, selected);
-  const strays = layout.pieces.reduce((n, v) => n + outOfRange(v).length, 0);
+  const state = check(spec);
+  const strays = layout.pieces.reduce((n, p) => n + outOfRange(p.spec).length, 0);
   const { status } = s.link;
   const lost = ids.some((v) => app.buildOf(v).error?.kind === "offline");
 
@@ -100,8 +100,8 @@ export function App() {
   return (
     <div className={cx("app", s.catalogOpen && "catalog-open")}>
       <header className="bar">
-        <h1><svg viewBox="0 0 34 22" aria-hidden="true"><path d="M3 15V5h7v4h11a6 6 0 0 1 6 6z" /><path d="M20 3h4v6h-4z" className="accent" /><circle cx="9" cy="17" r="4" /><circle cx="22" cy="17" r="4" /></svg>Track Generator</h1>
-        <button type="button" className="button catalogue-toggle" aria-expanded={s.catalogOpen} onClick={() => app.set({ catalogOpen: !s.catalogOpen })}><Icon name="layouts" />Pieces</button>
+        <h1><svg viewBox="0 0 34 22" aria-hidden="true"><path d="M2 5h20v3.700h2.600a3.600 3.600 0 1 1 0 4.600H22V17H2z" /><path d="M2 7.800h20v1.700H2zM2 12.500h20v1.700H2z" className="accent" /></svg>Track Generator</h1>
+        <button type="button" className="button catalogue-toggle" aria-expanded={s.catalogOpen} onClick={() => app.set({ catalogOpen: !s.catalogOpen })}><Icon name="pieces" />Pieces</button>
         <label className="layout-name"><span className="sr">Layout name</span><input type="text" value={layout.name} maxLength={60} onChange={(e) => app.change((d) => doc.renameLayout(d, e.target.value), "layout-name")} aria-invalid={layout.name.trim() === ""} /></label>
         <div role="group" aria-label="Steps">
           <button type="button" className="icon-button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={s.history.past.length === 0} onClick={app.undo}><Icon name="undo" /></button>
@@ -160,7 +160,7 @@ export function App() {
         <div id="tab-panel" className="tab-panel" role="tabpanel" aria-labelledby={`tab-${s.tab}`} key={`${id}:${s.tab}`}>
           {s.tab === "shape" && <Customiser spec={spec} id={id} check={state} />}
           {s.tab === "fit" && <FitPanel spec={spec} layout={layout} check={state} pictured={model !== null} />}
-          {s.tab === "parts" && <PartsPanel model={model} colors={spec.colors} hidden={s.hidden} models={ids.map((v) => app.buildOf(v).model)} />}
+          {s.tab === "parts" && <PartsPanel model={model} colors={spec.colors} hidden={s.hidden} layout={layout} />}
         </div>
       </aside>
 

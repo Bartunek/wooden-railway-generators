@@ -6,7 +6,7 @@ import * as app from "../state/app.ts";
 import { check, readNumber } from "../state/fit.ts";
 import { Icon } from "./icons.tsx";
 import { viewerRef } from "./Stage.tsx";
-import { magnetIsGuess, layoutVerdict } from "./Fit.tsx";
+import { jointIsGuess, layoutVerdict } from "./Fit.tsx";
 import { cx, VERDICT } from "./words.ts";
 
 export function Modal({ title, onClose, children, wide = false }: { title: string; onClose(): void; children: ReactNode; wide?: boolean }) {
@@ -29,7 +29,7 @@ const close = () => app.set({ dialog: null });
 
 const CATEGORIES: { key: ExportTarget["category"]; title: string; text: string }[] = [
   { key: "print", title: "3D printing", text: "For your slicer" },
-  { key: "cnc", title: "CNC, laser and lathe", text: "To cut or turn" },
+  { key: "cnc", title: "CNC and laser", text: "To cut" },
   { key: "blender", title: "Blender", text: "For freer shapes" },
   { key: "cad", title: "CAD", text: "To keep designing" },
 ];
@@ -68,7 +68,7 @@ export function ExportDialog() {
   const [failure, setFailure] = useState<{ text: string; details: string[] } | null>(null);
   const [done, setDone] = useState<{ name: string; size: number; warnings: string[] } | null>(null);
   const [seconds, setSeconds] = useState(0);
-  const spec = layout.pieces[selected]!;
+  const { spec } = layout.pieces[selected]!;
   const load = () => { setFailure(null); getExports().then((exports) => app.set({ exports }), (e: Error) => setFailure({ text: e.message, details: [] })); };
   useEffect(() => { if (!targets) load(); }, []);
   useEffect(() => () => job?.abort(), [job]);
@@ -80,7 +80,7 @@ export function ExportDialog() {
   }, [job]);
   const now = targets?.find((t) => t.id === target) ?? targets?.find((t) => t.category === "print") ?? targets?.[0];
   const set = now ? { ...Object.fromEntries(now.options.map((o) => [o.key, o.default])), ...options[now.target] } : {};
-  const scope = whole ? layout.pieces : [spec];
+  const scope = whole ? layout.pieces.map((p) => p.spec) : [spec];
   const issues = [
     ...scope.flatMap((v) => check(v).issues.map((i) => `${v.name || "A piece"}: ${i.message}`)),
     ...(scope.some((v) => check(v).unnamed) ? [scope.length > 1 ? "A piece has no name. Give it one first." : "This piece has no name. Give it one first."] : []),
@@ -141,7 +141,7 @@ export function ExportDialog() {
               {now.options.length > 0 && <fieldset disabled={job !== null} key={now.target}><legend>Settings</legend><div className="fields">{now.options.map((o) => <OptionField key={o.key} option={o} value={set[o.key]} onChange={(v) => { reset(); setOptions({ ...options, [now.target]: { ...options[now.target], [o.key]: v } }); }} />)}</div></fieldset>}
               {issues.length > 0 ? <div className="note bad" role="alert"><Icon name="bad" size={16} /><p>This cannot be exported yet. {issues[0]}</p></div>
                 : verdict !== "fits" && <div className="note warn"><Icon name="warn" size={16} /><p>{VERDICT[verdict].word}: some sizes may not suit bought parts. You can export anyway.</p><button type="button" className="fix" onClick={() => app.set({ dialog: null, tab: "fit" })}>See why</button></div>}
-              {scope.some(magnetIsGuess) && <div className="note near"><Icon name="ruler" size={16} /><p>Have you measured the magnet height on a bought wagon? It is the least certain size.</p><button type="button" className="fix" onClick={() => app.set({ dialog: null, tab: "fit" })}>How to</button></div>}
+              {scope.some(jointIsGuess) && <div className="note near"><Icon name="ruler" size={16} /><p>Have you tried the test piece on your own track, or measured its joint? Published sizes disagree.</p><button type="button" className="fix" onClick={() => app.set({ dialog: null, tab: "fit" })}>How to</button></div>}
               <div aria-live="polite">
                 {done && <div className="note match" data-testid="export-done"><Icon name="ok" size={16} /><p>Saved <strong>{done.name}</strong> ({done.size > 1e6 ? `${(done.size / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(done.size / 1e3))} kB`}) to your downloads.</p></div>}
                 {done?.warnings.map((w) => <div key={w} className="note warn"><Icon name="warn" size={16} /><p>{w}</p></div>)}
@@ -233,7 +233,7 @@ export function NewDialog() {
     <Modal title="Start a new layout?" onClose={close}>
       <div className="modal-body">
         <p>This clears the present layout. Save it first if you want to keep a file. You can also undo this step.</p>
-        <footer><button type="button" className="button" onClick={app.saveFile}>Save a file</button><button type="button" className="button primary" onClick={() => { app.change(app.newLayout); app.setView({ scope: "piece" }); close(); }}>Start new</button></footer>
+        <footer><button type="button" className="button" onClick={app.saveFile}>Save a file</button><button type="button" className="button primary" onClick={() => { app.change(app.newLayout); app.setView({ scope: "piece" }); app.set({ target: null }); close(); }}>Start new</button></footer>
       </div>
     </Modal>
   );

@@ -4,7 +4,7 @@ import { paramTicks, snap, type Hint, type Severity } from "../../../shared/hint
 import type { SpecIssue, PieceSpec } from "../../../shared/spec.ts";
 import * as app from "../state/app.ts";
 import * as doc from "../state/doc.ts";
-import { nearestValid, raiseDeck, readNumber, showNumber } from "../state/fit.ts";
+import { nearestValid, readNumber, showNumber } from "../state/fit.ts";
 import { Icon } from "./icons.tsx";
 import { known } from "../state/measured.ts";
 import { whyUnused } from "../state/unused.ts";
@@ -27,16 +27,12 @@ export function applyFix(path: string, value: number): void {
 
 /** Why something cannot be built, with a way out if there is one. */
 export function IssueNote({ spec, issue }: { spec: PieceSpec; issue: SpecIssue }) {
-  // A measured height is right by definition, so the deck has to make room for it.
-  const measured = issue.path === "params.couplerHeight" && issue.code === "geometry" && spec.params.couplerHeight === known().magnetHeight;
-  const raised = measured ? raiseDeck(spec) : null;
-  const way = measured ? null : nearestValid(spec, issue.path);
+  const way = nearestValid(spec, issue.path);
   return (
     <div className="note bad" role="alert">
       <Icon name="bad" size={16} />
       <p>{issue.message}</p>
       {way && <button type="button" className="fix" onClick={() => applyFix(way.path, way.value)}>Use {showNumber(way.value)}</button>}
-      {raised && <button type="button" className="fix" onClick={() => app.change((d) => doc.setPiece(d, d.selected, () => raised))}>Raise the deck to {showNumber(raised.params.deckHeight)}</button>}
     </div>
   );
 }

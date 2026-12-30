@@ -2,15 +2,15 @@
 import * as THREE from "three";
 import type { Vec3 } from "../../../model/types.ts";
 import { COMPAT } from "../../../shared/compat.ts";
-import { measure } from "../../../shared/hints.ts";
+import { linesOf } from "../../../shared/layout.ts";
+import { pointOn, routeLength, step } from "../../../shared/routes.ts";
 import type { BodyModel } from "../model3d/load.ts";
-import { CLEARANCE_ENDS } from "./dims.ts";
 import { explodeOffset } from "./explode.ts";
 import { colorOf, type ShownPiece, type ViewInput } from "./input.ts";
 import type { Placement } from "./layout.ts";
 import { lineGeometry, LineMaterial, lineObject } from "./lines.ts";
 import { cutLine } from "./section.ts";
-import { endOf, TRACK_BOTTOM, trackProfile } from "./track.ts";
+import { trackProfile } from "./track.ts";
 
 export const PAPER = "#fbfcf9";
 const INK = "#22313b";
@@ -51,7 +51,7 @@ const hatchFragment = /* glsl */ `
 
 const WORLD: Record<"x" | "y" | "z", THREE.Vector3> = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 0, -1), z: new THREE.Vector3(0, 1, 0) };
 
-const CAP = new THREE.PlaneGeometry(1200, 1200);
+const CAP = new THREE.PlaneGeometry(2400, 2400);
 const makeFill = () => new THREE.ShaderMaterial({
   vertexShader: fillVertex, fragmentShader: fillFragment, clipping: true, side: THREE.DoubleSide,
   polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2, uniforms: { color: { value: new THREE.Color() }, shade: { value: 1 } },
@@ -170,15 +170,13 @@ export class TechnicalScene {
         this.#pieces.set(v.id, (node = this.#make(v)));
         this.#cutKey = "";
       }
-      const pose = layout.pieces[i]!.pose;
-      node.group.position.set(pose.x, pose.y, 0);
+      const pose = layout.poses[i]!;
+      node.group.position.set(pose.x, pose.y, pose.z);
       node.group.rotation.z = pose.angle;
       const single = input.scope === "piece";
-      const p = v.spec.params;
-      const top = v.model.box.max.z;
       for (const n of node.nodes) {
         const centre = n.body.box.getCenter(new THREE.Vector3()).toArray() as Vec3;
-        const offset = explodeOffset(n.body.part.role, centre, p.deckHeight, top);
+        const offset = explodeOffset(n.body.part.role, centre);
         n.group.position.set(...offset).multiplyScalar(single ? input.explode : 0);
         n.group.visible = !(single && input.hidden.has(n.body.name));
         const lit = single && input.highlight.has(n.body.name);
@@ -245,42 +243,34 @@ export class TechnicalScene {
       this.#extras.remove(child);
     }
     const add = (points: number[], material: LineMaterial) => points.length > 0 && this.#extras.add(lineObject(lineGeometry(new Float32Array(points)), material, 1999));
-    const profile = trackProfile();
-    if (input.scope === "layout") {
-      // Plan of the track under the layout.
+    // Bought track at the open ends.
+    for (const n of layout.neighbours) {
       const lines: number[] = [];
-      for (const piece of layout.track) {
-        const steps = piece.kind === "curve" ? 24 : 1;
-        for (const [y, z] of profile.filter(([, z]) => z > 2.9)) {
-          for (let i = 0; i < steps; i++)
-            for (const t of [i / steps, (i + 1) / steps]) {
-              const end = endOf({ ...piece, length: piece.length * t, angle: piece.angle * t });
-              lines.push(end.x - y * Math.sin(end.angle), end.y + y * Math.cos(end.angle), z);
-            }
-        }
-        for (const end of [piece.start, endOf(piece)])
-          for (const y of [-20, 20]) lines.push(end.x - y * Math.sin(end.angle), end.y + y * Math.cos(end.angle), 3);
+      const at = (x: number, y: number, z: number) => { const q = step(n.start, x, y); return [q.x, q.y, n.start.z + z]; };
+      const profile = trackProfile();
+      for (const [i, [y, z]] of profile.entries()) {
+        const [y1, z1] = profile[(i + 1) % profile.length]!;
+        for (const x of [0, n.length]) lines.push(...at(x, y, z), ...at(x, y1, z1));
+        lines.push(...at(0, y, z), ...at(n.length, y, z));
       }
-      if (input.track) add(lines, this.#lines.track);
-      return;
+      add(lines, this.#lines.track);
     }
-    if (!input.clearance) return;
+    if (input.scope === "layout" || !input.clearance) return;
     const v = input.pieces[0];
     if (!v) return;
-    const x = measure(v.spec).totalLength / 2 + CLEARANCE_ENDS;
-    const loop = (points: [number, number][], closed: boolean): number[] => {
-      const out: number[] = [];
-      for (const at of [-x, x]) for (let i = 0; i < points.length - (closed ? 0 : 1); i++) { const q = points[(i + 1) % points.length]!; out.push(at, ...points[i]!, at, ...q); }
-      for (const p of points) out.push(-x, ...p, x, ...p);
-      return out;
-    };
-    add(loop(profile, true), this.#lines.track);
-    const height = measure(v.spec).overallHeight;
-    const [safe, bridge, half] = [COMPAT.topAboveGrooveFloor.nominal, COMPAT.bridgeAboveGrooveFloor.nominal, COMPAT.tunnelArchRadius.nominal];
-    const wall = v.spec.params.bodyWidth / 2 > half ? this.#lines.over : this.#lines.fine;
-    add(loop([[-half, safe], [half, safe]], false), height > safe + 0.001 ? this.#lines.near : this.#lines.fine);
-    add(loop([[-half, bridge], [half, bridge]], false), height > bridge ? this.#lines.over : this.#lines.fine);
-    for (const y of [-half, half]) add(loop([[y, TRACK_BOTTOM], [y, bridge]], false), wall);
+    // The space over the track that bought trains need, all along every track.
+    const top = v.spec.params["trackHeight"] ?? 0;
+    const [safe, half] = [COMPAT.topAboveGrooveFloor.nominal - COMPAT.grooveDepth.nominal, COMPAT.tunnelArchRadius.nominal];
+    const corners: [number, number][] = [[-half, top], [-half, top + safe], [half, top + safe], [half, top]];
+    const lines: number[] = [];
+    for (const route of linesOf(v.spec).routes) {
+      const total = routeLength(route);
+      const steps = Math.max(1, Math.ceil(total / 8));
+      const at = (i: number, [y, z]: [number, number]) => { const q = pointOn(route, (i / steps) * total); const s = step(q, 0, y); return [s.x, s.y, q.z + z]; };
+      for (const c of corners) for (let i = 0; i < steps; i++) lines.push(...at(i, c), ...at(i + 1, c));
+      for (const i of [0, steps]) for (let k = 0; k < 3; k++) lines.push(...at(i, corners[k]!), ...at(i, corners[k + 1]!));
+    }
+    add(lines, this.#lines.fine);
   }
 
 }

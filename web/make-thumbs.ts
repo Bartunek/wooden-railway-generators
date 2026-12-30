@@ -26,11 +26,11 @@ try {
   await until("the local server did not start", 30, () => fetch(`${url}api/health`).then((r) => r.ok, () => false));
   const health = (await (await fetch(`${url}api/health`)).json()) as { solidcraft: { found: boolean }; message?: string };
   if (!health.solidcraft.found) throw new Error(health.message ?? "SolidCraft was not found.");
-  // A layout holds at most 20 pieces.
+  // A layout holds at most 40 pieces.
   for (let i = 0; i < ALL_PRESETS.length; i += 15) {
     const presets = ALL_PRESETS.slice(i, i + 15).map((p) => p.preset.id);
     const page = await browser.newPage();
-    await page.addInitScript((text) => localStorage.setItem("track-generator.layout", text), serializeLayout({ version: 1, name: "Pictures", pieces: presets.map(specFromPreset) }));
+    await page.addInitScript((text) => localStorage.setItem("track-generator.layout", text), serializeLayout({ version: 1, name: "Pictures", pieces: presets.map((id) => ({ spec: specFromPreset(id), at: null })) }));
     await page.goto(url);
     const images = page.locator(".wagon-button img");
     await until("not all pieces could be drawn", 300, async () => (await images.count()) >= presets.length);

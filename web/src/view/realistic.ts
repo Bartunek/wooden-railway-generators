@@ -4,11 +4,12 @@
  */
 import * as THREE from "three";
 import { colorOf, type ShownPiece, type ViewInput } from "./input.ts";
-import type { Placement } from "./layout.ts";
+import { linesOf } from "../../../shared/layout.ts";
+import { trainOn, type Placement } from "./layout.ts";
 import { realMaterial } from "./materials.ts";
 import { direction, environment, MOODS, skyLight, type Mood, type MoodName } from "./moods.ts";
 import { tableTexture } from "./textures.ts";
-import { TRACK_BOTTOM, trackObject } from "./track.ts";
+import { neighbourObject, vehicleObject } from "./track.ts";
 
 /** Part of the sky's light that reaches every corner; the rest comes from the sampled sky, with shadows. */
 const EVEN = 0.3;
@@ -36,7 +37,8 @@ THREE.ShaderChunk.lights_fragment_maps = THREE.ShaderChunk.lights_fragment_maps.
     }`);
 }
 
-export const BEECH = "#e2c096";
+/** Bought track is a little redder than the default of our own. */
+export const BEECH = "#dcb488";
 
 /** Low-discrepancy points: every new sample fills the largest gap. */
 export function halton(i: number, base: number): number {
@@ -61,13 +63,12 @@ export class RealisticScene {
   readonly #pieces = new Map<string, Piece>();
   readonly #key = new THREE.DirectionalLight();
   readonly #sky = new THREE.DirectionalLight();
-  readonly #seam = new THREE.MeshPhysicalMaterial({ color: "#5d4527", roughness: 1 });
   readonly #bounce = new THREE.HemisphereLight();
   readonly #floor: THREE.Mesh<THREE.CircleGeometry, THREE.MeshPhysicalMaterial>;
   readonly #rooms: Map<MoodName, { sky: THREE.DataTexture; blurred: THREE.WebGLRenderTarget }>;
   readonly #renderer: THREE.WebGLRenderer;
-  #track: THREE.Group | null = null;
-  #trackKey = "";
+  #scenery: THREE.Group | null = null;
+  #sceneryKey = "";
   mood: MoodName = "studio";
   #middle = new THREE.Vector3();
   #reach = 100;
@@ -112,8 +113,8 @@ export class RealisticScene {
         this.#pieces.set(v.id, node);
         this.#root.add(node.group);
       }
-      const pose = layout.pieces[i]!.pose;
-      node.group.position.set(pose.x, pose.y, 0);
+      const pose = layout.poses[i]!;
+      node.group.position.set(pose.x, pose.y, pose.z);
       node.group.rotation.z = pose.angle;
       for (const [k, m] of node.meshes.entries()) {
         const part = v.model.bodies[k]!.part;
@@ -130,23 +131,27 @@ export class RealisticScene {
         this.#pieces.delete(id);
       }
 
-    const key = input.track ? JSON.stringify(layout.track) : "";
-    if (key !== this.#trackKey) {
-      this.#trackKey = key;
-      if (this.#track) {
-        this.scene.remove(this.#track);
-        this.#track.traverse((o) => o instanceof THREE.Mesh && (o.geometry as THREE.BufferGeometry).dispose());
+    const carrier = input.pieces.findIndex((v) => v.index === input.selected && linesOf(v.spec).routes.length > 0);
+    const train = input.train && carrier >= 0 ? trainOn(input.pieces[carrier]!.spec, layout.poses[carrier]!) : [];
+    const key = JSON.stringify([layout.neighbours, train]);
+    if (key !== this.#sceneryKey) {
+      this.#sceneryKey = key;
+      if (this.#scenery) {
+        this.scene.remove(this.#scenery);
+        this.#scenery.traverse((o) => o instanceof THREE.Mesh && (o.geometry as THREE.BufferGeometry).dispose());
       }
-      this.#track = input.track ? trackObject(layout.track, realMaterial("wood", BEECH), this.#seam) : null;
-      if (this.#track) this.scene.add(this.#track);
+      this.#scenery = new THREE.Group();
+      for (const n of layout.neighbours) this.#scenery.add(neighbourObject(n, realMaterial("wood", BEECH)));
+      for (const v of train) this.#scenery.add(vehicleObject(v, (color) => realMaterial("painted", color), realMaterial("plastic", "#1f2224")));
+      this.scene.add(this.#scenery);
     }
     this.setMood(input.mood);
-    this.#floor.position.y = input.track ? TRACK_BOTTOM : 0;
+    this.#floor.position.y = 0;
 
     const box = new THREE.Box3().setFromObject(this.#root);
     if (box.isEmpty()) box.set(new THREE.Vector3(-40, 0, -20), new THREE.Vector3(40, 40, 20));
     box.getCenter(this.#middle);
-    this.#reach = box.getSize(new THREE.Vector3()).length() / 2 + 45;
+    this.#reach = box.getSize(new THREE.Vector3()).length() / 2 + (input.train || input.neighbours ? 110 : 45);
   }
 
   setMood(name: MoodName): void {

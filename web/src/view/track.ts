@@ -1,115 +1,100 @@
-/** Wooden track: scenery only, drawn from the measured sizes in shared/compat.ts. World space, Y up, mm. */
+/** Bought track at open ends and a toy train: scenery only, drawn from the measured sizes in shared/compat.ts. World space, Y up, mm. */
 import * as THREE from "three";
 import { COMPAT } from "../../../shared/compat.ts";
-import type { Pose, TrackPiece } from "./layout.ts";
+import { TRACK_PARAMS } from "../../../shared/catalog.ts";
+import type { Neighbour, Pose, Vehicle } from "./layout.ts";
 
 const c = COMPAT;
-export const TRACK_BOTTOM = c.grooveDepth.nominal - c.trackThickness.nominal;
+const TOP = c.trackThickness.nominal;
 
-/** Cross-section as [sideways to the left, up], counter-clockwise seen from the front. Groove floor at 0. */
+/** Cross-section as [sideways to the left, up from the table], counter-clockwise seen from the front. */
 export function trackProfile(): [number, number][] {
   const w = c.trackWidth.nominal / 2;
-  const top = c.grooveDepth.nominal;
-  const g = c.grooveWidth.nominal / 2;
-  const s = c.grooveSpacing.nominal / 2;
-  const r = 0.8;
-  const left: [number, number][] = [[w - r, TRACK_BOTTOM], [w, TRACK_BOTTOM + r], [w, top - r], [w - r, top], [s + g + 0.4, top], [s + g, top - 0.4], [s + g - 0.3, 0], [s - g + 0.3, 0], [s - g, top - 0.4], [s - g - 0.4, top]];
+  const [g, s, r, d] = [c.grooveWidth.nominal / 2, c.grooveSpacing.nominal / 2, 0.8, c.grooveDepth.nominal];
+  const left: [number, number][] = [[w - r, 0], [w, r], [w, TOP - r], [w - r, TOP], [s + g + 0.4, TOP], [s + g, TOP - 0.4], [s + g, TOP - d], [s - g, TOP - d], [s - g, TOP - 0.4], [s - g - 0.4, TOP]];
   return [...left, ...left.toReversed().map(([y, z]): [number, number] => [-y, z])];
 }
 
-/** The front end of a piece, where the next one joins. */
-export function endOf(piece: TrackPiece): Pose {
-  const [x, y] = piece.kind === "curve" ? [piece.radius * Math.sin(piece.angle), piece.radius * (1 - Math.cos(piece.angle))] : [piece.length, 0];
-  const [cos, sin] = [Math.cos(piece.start.angle), Math.sin(piece.start.angle)];
-  return { x: piece.start.x + x * cos - y * sin, y: piece.start.y + x * sin + y * cos, angle: piece.start.angle + piece.angle };
+/** Puts a mesh drawn along +X, Z up, at a place on the table. */
+function put(object: THREE.Object3D, pose: Pose, lift = 0): THREE.Group {
+  const outer = new THREE.Group();
+  outer.rotation.x = -Math.PI / 2;
+  const inner = new THREE.Group();
+  inner.position.set(pose.x, pose.y, pose.z + lift);
+  inner.rotation.z = pose.angle;
+  inner.add(object);
+  outer.add(inner);
+  return outer;
 }
 
-function sweep(piece: TrackPiece): THREE.BufferGeometry {
-  const profile = trackProfile();
-  const gap = 0.25;
-  const steps = piece.kind === "curve" ? 28 : 1;
-  const [cos, sin] = [Math.cos(piece.start.angle), Math.sin(piece.start.angle)];
-  const place = (t: number, y: number, z: number): THREE.Vector3 => {
-    let x = gap + t * (piece.length - 2 * gap);
-    let left = y;
-    if (piece.kind === "curve") {
-      const a = x / piece.radius;
-      x = (piece.radius - y) * Math.sin(a);
-      left = piece.radius - (piece.radius - y) * Math.cos(a);
-    }
-    return new THREE.Vector3(piece.start.x + x * cos - left * sin, z, -(piece.start.y + x * sin + left * cos));
-  };
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const put = (p: THREE.Vector3, u: number, v: number) => {
-    positions.push(p.x, p.y, p.z);
-    uvs.push(u, v);
-  };
-  // Every piece is cut from another plank.
-  let run = Math.abs(piece.start.x * 0.37 + piece.start.y * 0.61) % 72;
-  for (let k = 0; k < profile.length; k++) {
-    const [y0, z0] = profile[k]!;
-    const [y1, z1] = profile[(k + 1) % profile.length]!;
-    const width = Math.hypot(y1 - y0, z1 - z0);
-    for (let i = 0; i < steps; i++) {
-      const [t0, t1] = [i / steps, (i + 1) / steps];
-      const [a, b, e, d] = [place(t0, y0, z0), place(t1, y0, z0), place(t1, y1, z1), place(t0, y1, z1)];
-      const [u0, u1] = [t0 * piece.length, t1 * piece.length];
-      put(a, u0, run); put(d, u0, run + width); put(e, u1, run + width);
-      put(a, u0, run); put(e, u1, run + width); put(b, u1, run);
-    }
-    run += width;
-  }
-  const sideCount = positions.length / 3;
-  const shape = profile.map(([y, z]) => new THREE.Vector2(y, z));
-  for (const triangle of THREE.ShapeUtils.triangulateShape(shape, []))
-    for (const [t, order] of [[0, triangle.toReversed()], [1, triangle]] as const)
-      for (const i of order) put(place(t, shape[i!]!.x, shape[i!]!.y), shape[i!]!.x, shape[i!]!.y);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  g.addGroup(0, sideCount, 0);
-  g.addGroup(sideCount, positions.length / 3 - sideCount, 1);
-  g.computeVertexNormals();
-  return g;
+/** The outline of a peg or a socket, out from the end face along +X. */
+function knob(diameter: number, neck: number, reach: number): THREE.Shape {
+  const shoulder = Math.sqrt(diameter ** 2 - neck ** 2) / 2;
+  const open = Math.atan2(neck / 2, shoulder);
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.5, -neck / 2);
+  shape.absarc(reach, 0, diameter / 2, open - Math.PI, Math.PI - open, false);
+  shape.lineTo(-0.5, neck / 2);
+  return shape;
 }
 
-/** The seam of a peg and socket joint, flush with the track top. */
-function jointSeam(piece: TrackPiece): THREE.BufferGeometry {
-  const height = c.grooveDepth.nominal + 0.02;
-  const [neck, head, reach] = [3, 5.8, 11];
-  const open = Math.asin(neck / head);
-  const path = new THREE.Path();
-  path.moveTo(0, -neck);
-  path.absarc(reach, 0, head, open - Math.PI, Math.PI - open, false);
-  path.lineTo(0, neck);
-  const points = path.getPoints(28);
-  const end = endOf(piece);
-  const [cos, sin] = [Math.cos(end.angle), Math.sin(end.angle)];
-  const place = (p: THREE.Vector2) => [end.x + p.x * cos - p.y * sin, height, -(end.y + p.x * sin + p.y * cos)];
-  const positions: number[] = [];
-  for (let i = 0; i + 1 < points.length; i++) {
-    const [p, q] = [points[i]!, points[i + 1]!];
-    const d = q.clone().sub(p);
-    if (d.length() < 1e-6) continue;
-    const n = new THREE.Vector2(-d.y, d.x).setLength(0.17);
-    const [a, b, e, f] = [p.clone().add(n), q.clone().add(n), q.clone().sub(n), p.clone().sub(n)].map(place) as [number[], number[], number[], number[]];
-    positions.push(...a, ...f, ...e, ...a, ...e, ...b);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  g.computeVertexNormals();
-  return g;
-}
-
-export function trackObject(pieces: TrackPiece[], materials: THREE.Material[], seam: THREE.Material): THREE.Group {
+/** A straight of bought track, a hair lower than ours so that the two tops do not flicker. */
+export function neighbourObject(n: Neighbour, materials: THREE.Material[]): THREE.Group {
   const group = new THREE.Group();
-  for (const piece of pieces) {
-    const mesh = new THREE.Mesh(sweep(piece), materials);
+  const mesh = (g: THREE.BufferGeometry) => {
+    const m = new THREE.Mesh(g, [materials[1]!, materials[0]!]);
+    m.castShadow = m.receiveShadow = true;
+    return m;
+  };
+  // Drawn across, then turned so that it runs along +X.
+  const shape = new THREE.Shape(trackProfile().map(([y, z]) => new THREE.Vector2(y, z)));
+  const body = new THREE.ExtrudeGeometry(shape, { depth: n.length - 0.3, bevelEnabled: false });
+  body.applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0)));
+  body.translate(0.3, 0, 0);
+  group.add(mesh(body));
+  if (n.join === "peg") {
+    const peg = new THREE.ExtrudeGeometry(knob(TRACK_PARAMS.pegDiameter.default, TRACK_PARAMS.pegNeck.default, TRACK_PARAMS.pegReach.default), { depth: TOP, bevelEnabled: false, curveSegments: 24 });
+    // It points back into our piece.
+    peg.rotateZ(Math.PI);
+    const m = new THREE.Mesh(peg, [materials[0]!, materials[1]!]);
+    m.castShadow = m.receiveShadow = true;
+    group.add(m);
+  }
+  return put(group, n.start, -0.06);
+}
+
+/** A plain toy vehicle for scale: 34 wide, 49 above the groove floor, on wheels of 20.4. */
+export function vehicleObject(v: Vehicle, paint: (color: string) => THREE.Material[], wheel: THREE.Material[]): THREE.Group {
+  const group = new THREE.Group();
+  const loco = v.kind === "loco";
+  const add = (g: THREE.BufferGeometry, m: THREE.Material[] | THREE.Material) => {
+    const mesh = new THREE.Mesh(g, m);
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
-    const end = endOf(piece);
-    if (pieces.some((q) => q !== piece && Math.hypot(q.start.x - end.x, q.start.y - end.y) < 0.5)) group.add(new THREE.Mesh(jointSeam(piece), seam));
+  };
+  const block = (x: number, z: number, l: number, w: number, h: number, r: number, color: string) => {
+    const s = new THREE.Shape();
+    const [a, b] = [l / 2, w / 2];
+    s.moveTo(-a + r, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, -b + r); s.lineTo(a, b - r); s.quadraticCurveTo(a, b, a - r, b); s.lineTo(-a + r, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, -b + r); s.quadraticCurveTo(-a, -b, -a + r, -b);
+    add(new THREE.ExtrudeGeometry(s, { depth: h - 1.6, bevelSize: 0.8, bevelThickness: 0.8, bevelOffset: -0.8, bevelSegments: 3, curveSegments: 6 }).translate(x, 0, z + 0.8), paint(color)[0]!);
+  };
+  const base = loco ? 40 : 34;
+  const r = c.wheelDiameter.nominal / 2;
+  block(0, 5.5, loco ? 70 : 66, 19, 15, 2, "#2f3437");
+  block(0, 20.4, loco ? 72 : 70, 34, 3.4, 4, "#2f3437");
+  if (loco) {
+    const boiler = new THREE.CylinderGeometry(10.5, 10.5, 42, 40).rotateZ(Math.PI / 2).translate(13, 0, 33.5);
+    add(boiler, paint("#2f7d5b"));
+    add(new THREE.CylinderGeometry(5.4, 3.8, 11, 28).rotateX(Math.PI / 2).translate(25, 0, 45.5), paint("#e8a72c"));
+    block(-20, 23.5, 27, 31, 21, 3, "#2f7d5b");
+    block(-20, 44.5, 32, 36, 4.5, 3, "#c8372d");
+  } else {
+    block(0, 23.8, 64, 31, 16, 3, "#c8372d");
   }
-  return group;
+  for (const x of [-base / 2, base / 2]) for (const side of [-1, 1]) add(new THREE.CylinderGeometry(r, r, c.wheelTreadWidth.nominal, 40).translate(x, (side * c.wheelGauge.nominal) / 2, r), wheel);
+  for (const end of [-1, 1]) add(new THREE.CylinderGeometry(6, 6, 9, 28).rotateZ(Math.PI / 2).translate(end * 39, 0, 13), wheel);
+  const tilted = new THREE.Group();
+  tilted.rotation.y = -v.pitch;
+  tilted.add(group);
+  return put(tilted, v.pose, TOP - c.grooveDepth.nominal);
 }

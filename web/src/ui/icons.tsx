@@ -27,7 +27,8 @@ const PATHS = {
   ruler: <path d="M2.500 13 13 2.500 17.500 7 7 17.500zM6 9.500l1.700 1.700M8.500 7l2.500 2.500M11 4.500l1.700 1.700" />,
   link: <path d="M8 5H4v11h11v-4M11 4h5v5M16 4l-7.500 7.500" />,
   fit: <path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" />,
-  layouts: <path d="M2.500 13V6h3.500v3h5v4zM12.500 13V7.500h5V13zM5 15.500v.1M9 15.500v.1M14 15.500v.1M16.500 15.500v.1" />,
+  pieces: <path d="M2.500 7.500h9v5h-9zM11.500 9h2.200a1.800 1.800 0 1 1 0 2h-2.200" />,
+  turn: <path d="M4 7.500h10.500M11.500 4.500l3 3-3 3M16 12.500H5.500M8.500 9.500l-3 3 3 3" />,
   file: <path d="M5 2.800h6.500L15.500 7v10.200H5zM11.300 3v4.200h4" />,
 } satisfies Record<string, ReactNode>;
 

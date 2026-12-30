@@ -6,12 +6,12 @@ import { Builds, type PieceState } from "../api/builds.ts";
 import type { ExportTarget, Health } from "../api/types.ts";
 import { loadPiece, type PieceModel } from "../model3d/load.ts";
 import type { DrawStyle, SectionAxis, ViewInput } from "../view/input.ts";
-import type { TrackShape } from "../view/layout.ts";
 import type { MoodName } from "../view/moods.ts";
+import { placeLayout, raisedJoints, type EndRef } from "../../../shared/layout.ts";
 import * as doc from "./doc.ts";
 import { bringIntoRange, outOfRange, parseDraft } from "./draft.ts";
-import { check, raiseDeck } from "./fit.ts";
-import { known, rereadMeasured } from "./measured.ts";
+import { check, withOwnJoint } from "./fit.ts";
+import { rereadMeasured } from "./measured.ts";
 
 export type Tab = "shape" | "fit" | "parts";
 export type Dialog = "export" | "picture" | "new" | null;
@@ -19,14 +19,16 @@ export type Dialog = "export" | "picture" | "new" | null;
 export interface ViewSettings {
   mode: ViewInput["mode"];
   scope: ViewInput["scope"];
-  shape: TrackShape;
+  /** A toy train on the track. */
+  train: boolean;
   style: DrawStyle;
   dimensions: boolean;
   clearance: boolean;
   section: { axis: SectionAxis; at: number } | null;
   explode: number;
   mood: MoodName;
-  track: boolean;
+  /** Bought track at the open ends. */
+  neighbours: boolean;
 }
 
 export interface Rescued {
@@ -48,6 +50,8 @@ export interface AppState {
   /** The parameter being dragged. */
   live: string | null;
   param: string | null;
+  /** The open end that was clicked: the next piece goes there. */
+  target: { id: string; end: EndRef["end"] } | null;
   view: ViewSettings;
   tab: Tab;
   dialog: Dialog;
@@ -69,7 +73,7 @@ const STORE_KEY = "track-generator.layout";
 const VIEW_KEY = "track-generator.view";
 const RESCUE_KEY = "track-generator.unreadable-layout";
 
-const firstView: ViewSettings = { mode: "realistic", scope: "piece", shape: "straight", style: "shaded", dimensions: true, clearance: false, section: null, explode: 0, mood: "studio", track: true };
+const firstView: ViewSettings = { mode: "realistic", scope: "piece", train: false, style: "shaded", dimensions: true, clearance: false, section: null, explode: 0, mood: "studio", neighbours: false };
 
 function read(key: string): string | null {
   try {
@@ -128,7 +132,7 @@ function savedView(): ViewSettings {
 }
 
 let state: AppState = {
-  history: doc.start(savedLayout()), live: null, param: null, view: savedView(), tab: "shape", dialog: null, catalogOpen: false,
+  history: doc.start(savedLayout()), live: null, param: null, target: null, view: savedView(), tab: "shape", dialog: null, catalogOpen: false,
   hidden: new Set(), highlight: new Set(), link: { status: "waiting", health: null }, exports: null, models: 0, conflict: false, notice: null, rescued: rescued ?? keptCopy(),
 };
 const listeners = new Set<() => void>();
@@ -145,7 +149,7 @@ export const buildOf = (id: string): PieceState<PieceModel> => builds.get(id);
 const starts = new Map<string, PieceSpec>();
 function remember(): void {
   const { layout, ids } = state.history.present;
-  for (const [i, id] of ids.entries()) if (!starts.has(id)) starts.set(id, layout.pieces[i]!);
+  for (const [i, id] of ids.entries()) if (!starts.has(id)) starts.set(id, layout.pieces[i]!.spec);
 }
 remember();
 export const startOf = (id: string): PieceSpec => starts.get(id)!;
@@ -214,7 +218,7 @@ export function forgetRescued(): void {
 
 function wanted() {
   const { layout, ids, selected } = state.history.present;
-  return layout.pieces.map((spec, i) => ({ id: ids[i]!, spec, live: i === selected && state.live !== null, valid: check(spec).issues.length === 0 }));
+  return layout.pieces.map(({ spec }, i) => ({ id: ids[i]!, spec, live: i === selected && state.live !== null, valid: check(spec).issues.length === 0 }));
 }
 function request(): void {
   if (state.link.status === "ready") builds.want(wanted());
@@ -235,31 +239,37 @@ export function change(next: (d: doc.Doc) => doc.Doc, tag: string | null = null)
 /** Settings that belong to one piece's parts. */
 const fresh = (): Partial<AppState> => ({ hidden: new Set(), highlight: new Set(), param: null, view: { ...state.view, section: null, explode: 0 } });
 
-/** A piece to add. If the user measured the magnets of their wagons, it gets that height at once. */
-export function newPiece(presetId: string): PieceSpec {
-  const spec = specFromPreset(presetId);
-  const { magnetHeight } = known();
-  if (magnetHeight === undefined || spec.options.coupler === "none") return spec;
-  const measured = { ...spec, params: { ...spec.params, couplerHeight: magnetHeight } };
-  if (check(measured).issues.length === 0) return measured;
-  // High magnets need a higher deck to sit under.
-  return raiseDeck(measured) ?? measured;
+/** A piece to add. If the user measured their own track, it gets that joint at once. */
+export const newPiece = (presetId: string): PieceSpec => withOwnJoint(specFromPreset(presetId));
+export const newLayout = (): doc.Doc => doc.docOf({ version: 1, name: "My layout", pieces: [{ spec: newPiece("switch-large"), at: null }] });
+
+/** Joins a new piece to the chosen end, or to the best open one. A support gets the height that is needed there. */
+export function addPiece(spec: PieceSpec): void {
+  const before = present();
+  if (doc.isFull(before)) return;
+  const to = doc.nextPlace(before, spec, state.target);
+  let made = spec;
+  if (to && spec.archetype === "support") {
+    const joint = raisedJoints(before.layout, placeLayout(before.layout)).find((r) => (r.a.piece === to.piece && r.a.end === to.end) || (r.b?.piece === to.piece && r.b.end === to.end));
+    const fitted = joint ? { ...spec, params: { ...spec.params, height: Math.round(joint.height * 2) / 2 } } : spec;
+    if (check(fitted).issues.length === 0) made = fitted;
+  }
+  change((d) => doc.addPiece(d, made, to));
+  set({ target: null, view: { ...state.view, scope: "layout" } });
+  if (!to) notify("info", spec.archetype === "support" ? "No raised joint needs a support, so it stands beside the track." : spec.archetype === "plug" ? "The plug lies beside the track. It goes between two sockets." : "There is no open end, so the piece lies beside the track.");
 }
-export const newLayout = (): doc.Doc => doc.docOf({ version: 1, name: "My layout", pieces: [newPiece("steam-fern")] });
 
 /** Moves every value of the layout that lies outside the present limits to the closest allowed one. */
 export function repairLayout(): void {
   const { layout, ids } = present();
-  const found = layout.pieces.flatMap((v, i) => outOfRange(v).map((o) => `Piece ${i + 1}: ${o.label} from ${o.value} to ${o.to}`));
+  const found = layout.pieces.flatMap(({ spec }, i) => outOfRange(spec).map((o) => `Piece ${i + 1}: ${o.label} from ${o.value} to ${o.to}`));
   if (found.length === 0) return;
-  const old = new Map(ids.map((id, i) => [id, layout.pieces[i]!]));
-  change((d) => ({ ...d, layout: { ...d.layout, pieces: d.layout.pieces.map(bringIntoRange) } }));
-  notify("info", found.length === 1 ? "Brought one value into range." : `Brought ${found.length} values into range.`, found.slice(0, 8), (d) => ({
-    ...d,
-    layout: { ...d.layout, pieces: d.layout.pieces.map((v, i) => {
-      const before = old.get(d.ids[i]!);
-      return before ? outOfRange(before).reduce((s, o) => { const [group, key] = o.path.split(".") as ["params" | "options", string]; return { ...s, [group]: { ...s[group], [key]: o.value } }; }, v) : v;
-    }) },
+  const old = new Map(ids.map((id, i) => [id, layout.pieces[i]!.spec]));
+  const each = (d: doc.Doc, f: (spec: PieceSpec, id: string) => PieceSpec): doc.Doc => ({ ...d, layout: { ...d.layout, pieces: d.layout.pieces.map((p, i) => ({ ...p, spec: f(p.spec, d.ids[i]!) })) } });
+  change((d) => each(d, bringIntoRange));
+  notify("info", found.length === 1 ? "Brought one value into range." : `Brought ${found.length} values into range.`, found.slice(0, 8), (d) => each(d, (v, id) => {
+    const before = old.get(id);
+    return before ? outOfRange(before).reduce((s, o) => { const [group, key] = o.path.split(".") as ["params" | "options", string]; return { ...s, [group]: { ...s[group], [key]: o.value } }; }, v) : v;
   }));
 }
 
@@ -298,17 +308,21 @@ export function undoNotice(): void {
 }
 
 export function removeSelected(): void {
-  const { layout, ids, selected } = present();
-  const [spec, id] = [layout.pieces[selected]!, ids[selected]!];
+  const before = present();
+  const [spec, id] = [doc.current(before), before.ids[before.selected]!];
   change((d) => doc.removePiece(d, d.selected));
-  notify("info", `Removed ${spec.name || "a piece without a name"}.`, [], (d) => doc.restorePiece(d, selected, spec, id));
+  set({ target: null });
+  notify("info", `Removed ${spec.name || "a piece without a name"}.`, [], (d) => doc.restorePiece(d, before, id));
+}
+export function duplicateSelected(): void {
+  addPiece(structuredClone(doc.current(present())));
 }
 
 // ---------------------------------------------------------------- files
 
 /** Which pieces still need work, in words. */
-const unfinished = (layout: LayoutSpec): string[] => layout.pieces.flatMap((v, i) => {
-  const c = check(v);
+const unfinished = (layout: LayoutSpec): string[] => layout.pieces.flatMap(({ spec }, i) => {
+  const c = check(spec);
   return [...c.issues.map((issue) => `Piece ${i + 1}: ${issue.message}`), ...(c.unnamed ? [`Piece ${i + 1} has no name.`] : [])];
 });
 

@@ -35,7 +35,7 @@ function Paint({ spec }: { spec: PieceSpec }) {
       </div>
       {slot && (
         <div className="swatches" role="group" aria-label={`${slot.label} colour`}>
-          {[...PAINTS, ...(slot.material === "painted" || slot.material === "wood" ? BARE_WOODS : [])].map((s) => (
+          {[...(slot.material === "plastic" ? [] : BARE_WOODS), ...PAINTS].map((s) => (
             <button key={s.color} type="button" className={cx("swatch", now === s.color && "on", looksLike("painted", s.color) === "wood" && "wood")} style={{ background: s.color }} title={s.name} aria-label={s.name} aria-pressed={now === s.color} onClick={() => put(s.color)} />
           ))}
           <label className="own-colour">Own colour <input type="color" value={spec.colors[slot.key]} onChange={(e) => put(e.target.value, `color:${slot.key}`)} /></label>

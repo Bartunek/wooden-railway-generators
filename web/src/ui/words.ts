@@ -23,11 +23,11 @@ export const VERDICT: Record<Verdict, { icon: IconName; word: string; state: Sev
 };
 /**
  * One line and a tone for a piece. It says no more than the hints below it: while something can only be found out on the
- * owner's own track, the word is about straight track, and the tone is not green.
+ * owner's own track, the tone is not green.
  */
 export function headline(check: Pick<Check, "verdict" | "hints">): { icon: IconName; word: string; state: Severity | "plain"; open: number } {
   const open = check.verdict === "fits" ? toTry(check.hints) : 0;
-  return open > 0 ? { icon: "ruler", word: "Runs on straight track by calculation", state: "plain", open } : { ...VERDICT[check.verdict], open };
+  return open > 0 ? { icon: "ruler", word: "Joins bought track by calculation", state: "plain", open } : { ...VERDICT[check.verdict], open };
 }
 export const CONFIDENCE: Record<Confidence, string> = {
   high: "Well documented", medium: "Some sources agree", "medium-low": "Uncertain, sources differ", low: "A rough estimate", none: "Our advice, no source",

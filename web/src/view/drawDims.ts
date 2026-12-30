@@ -1,7 +1,7 @@
 /** Draws dimensions with extension lines, arrows and numbers on a 2D canvas over the model. */
 import type { Vec3 } from "../../../model/types.ts";
 import { showSize } from "../state/fit.ts";
-import type { Dim } from "./dims.ts";
+import type { Callout, Dim } from "./dims.ts";
 
 export interface Frame {
   /** Model point to CSS pixels. */
@@ -119,6 +119,65 @@ export function drawDims(ctx: CanvasRenderingContext2D, dims: Dim[], frame: Fram
   }
   for (const draw of texts) draw();
   return labels;
+}
+
+/** Radii and angles: a dot on the thing, a thin line and the text at its end. */
+export function drawCallouts(ctx: CanvasRenderingContext2D, callouts: Callout[], frame: Frame, active: string | null, labels: Label[]): Label[] {
+  const out: Label[] = [];
+  for (const c of callouts) {
+    const at = frame.project(c.at);
+    const far = frame.project([c.at[0] + c.toward[0], c.at[1] + c.toward[1], c.at[2] + c.toward[2]]);
+    const d = Math.hypot(far.x - at.x, far.y - at.y);
+    if (d < 2) continue;
+    const u = { x: (far.x - at.x) / d, y: (far.y - at.y) / d };
+    const strong = active !== null && c.param === active;
+    ctx.font = `650 15px ${FONT}`;
+    const w = ctx.measureText(c.text).width;
+    // Further out until it stands free.
+    let box: Label | null = null;
+    for (let reach = Math.max(34, Math.min(d, 90)); reach < 260; reach += 12) {
+      const [x, y] = [at.x + u.x * reach + (u.x >= 0 ? w / 2 : -w / 2), at.y + u.y * reach];
+      const next: Label = { id: c.id, param: c.param, x: x - w / 2 - 4, y: y - 10, w: w + 8, h: 20 };
+      const { free } = frame;
+      box ??= next;
+      if (next.x >= free.left && next.y >= free.top && next.x + next.w <= free.right && next.y + next.h <= free.bottom && ![...labels, ...out].some((o) => overlap(next, o))) {
+        box = next;
+        break;
+      }
+    }
+    const to = { x: u.x >= 0 ? box!.x : box!.x + box!.w, y: box!.y + box!.h / 2 };
+    ctx.strokeStyle = ctx.fillStyle = strong ? INK.strong : INK.line;
+    ctx.lineWidth = strong ? 1.6 : 0.9;
+    ctx.beginPath();
+    ctx.moveTo(at.x, at.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(at.x, at.y, 2.4, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.fillStyle = INK.paper;
+    ctx.fillRect(box!.x, box!.y, box!.w, box!.h);
+    ctx.fillStyle = strong ? INK.strong : INK.text;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(c.text, box!.x + 4, box!.y + box!.h / 2 + 1);
+    out.push(box!);
+  }
+  return out;
+}
+
+/** An open end of a layout: a ring, filled when the next piece goes there. */
+export function drawRing(ctx: CanvasRenderingContext2D, x: number, y: number, active: boolean): void {
+  ctx.beginPath();
+  ctx.arc(x, y, active ? 10 : 8, 0, 2 * Math.PI);
+  ctx.fillStyle = active ? "#c8372d" : INK.paper;
+  ctx.fill();
+  ctx.strokeStyle = active ? INK.paper : "#c8372d";
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - 4, y); ctx.lineTo(x + 4, y); ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4);
+  ctx.stroke();
 }
 
 export function drawNote(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string, align: CanvasTextAlign = "left"): void {

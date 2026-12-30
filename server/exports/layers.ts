@@ -68,7 +68,7 @@ export const cncLayers: Exporter = {
       signal?.throwIfAborted();
       const body = measured(design, part.body);
       const mesh = meshes.get(part.body)!;
-      const stack = await bestStack(mesh, part, body, sheet, axes, breathe);
+      const stack = await bestStack(mesh, body, sheet, axes, breathe);
       const { slabs, axis } = stack;
       const { from, to, name: direction, index } = AXES[axis];
       const height = body.max[index] - body.min[index];
@@ -82,7 +82,7 @@ export const cncLayers: Exporter = {
       if (!good) {
         // Thinner sheets may be all it takes.
         for (const thinner of [4, 3, 2].filter((t) => t < sheet - 0.5)) {
-          const other = await bestStack(mesh, part, body, thinner, axes, breathe);
+          const other = await bestStack(mesh, body, thinner, axes, breathe);
           if (!suits(other)) continue;
           advice = ` Sheets of ${thinner} mm would do.`;
           break;

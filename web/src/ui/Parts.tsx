@@ -1,22 +1,14 @@
 import type { PartResult } from "../api/types.ts";
 import type { PieceModel } from "../model3d/load.ts";
+import { CATALOG } from "../../../shared/catalog.ts";
+import type { LayoutSpec } from "../../../shared/spec.ts";
 import * as app from "../state/app.ts";
+import { shapeKey } from "../state/doc.ts";
 import { showSize } from "../state/fit.ts";
 import { Icon } from "./icons.tsx";
 import { cx } from "./words.ts";
 
 const size = (p: PartResult) => [0, 1, 2].map((k) => showSize(p.bbox.max[k]! - p.bbox.min[k]!)).join(" × ");
-
-export interface Buy {
-  text: string;
-  quantity: number;
-}
-/** What to buy for several pieces, equal things added up. */
-export function shoppingList(models: { parts: PartResult[] }[]): Buy[] {
-  const sum = new Map<string, number>();
-  for (const m of models) for (const p of m.parts) if (p.purchased) sum.set(p.purchase ?? p.label, (sum.get(p.purchase ?? p.label) ?? 0) + p.quantity);
-  return [...sum].map(([text, quantity]) => ({ text, quantity }));
-}
 
 function Row({ part, colors, hidden }: { part: PartResult; colors: Record<string, string>; hidden: ReadonlySet<string> }) {
   const off = part.bodies.every((b) => hidden.has(b));
@@ -28,7 +20,7 @@ function Row({ part, colors, hidden }: { part: PartResult; colors: Record<string
   return (
     <li className={cx("part", off && "off")} onPointerEnter={() => light(true)} onPointerLeave={() => light(false)} data-part={part.label}>
       <i className="chip" style={{ background: colors[part.slot] }} aria-hidden="true" />
-      <span className="part-text"><strong>{part.label}</strong><small>{part.purchased ? part.purchase : `${size(part)} mm`}</small></span>
+      <span className="part-text"><strong>{part.label}</strong><small>{size(part)} mm, {part.print.supports === "none" ? "no supports" : "small supports"}</small></span>
       <span className="quantity" aria-label={`${part.quantity} pieces`}>{part.quantity}&times;</span>
       <button type="button" className={cx("icon-button small", only && "on")} aria-pressed={only} title={only ? "Show all parts" : "Show only this part"} aria-label={only ? "Show all parts" : `Show only ${part.label}`} onFocus={() => light(true)} onBlur={() => light(false)} onClick={() => put(new Set(only ? [] : others))}><Icon name="only" size={16} /></button>
       <button type="button" className={cx("icon-button small", off && "on")} aria-pressed={off} title={off ? "Show" : "Hide"} aria-label={`${off ? "Show" : "Hide"} ${part.label}`} onFocus={() => light(true)} onBlur={() => light(false)}
@@ -37,29 +29,38 @@ function Row({ part, colors, hidden }: { part: PartResult; colors: Record<string
   );
 }
 
-export function PartsPanel({ model, colors, hidden, models }: { model: PieceModel | null; colors: Record<string, string>; hidden: ReadonlySet<string>; models: (PieceModel | null)[] }) {
+/** Which different pieces a layout needs. A right curve with grooves on both sides is a left one turned over. */
+export function partsList(layout: LayoutSpec): { text: string; quantity: number }[] {
+  const sum = new Map<string, { text: string; quantity: number }>();
+  for (const { spec } of layout.pieces) {
+    const twin = spec.options["both"] === true && "hand" in spec.options ? { ...spec, options: { ...spec.options, hand: "either way up" } } : spec;
+    const key = shapeKey(twin) + JSON.stringify(spec.colors);
+    const found = sum.get(key);
+    if (found) found.quantity++;
+    else sum.set(key, { text: spec.name || CATALOG[spec.archetype].label, quantity: 1 });
+  }
+  return [...sum.values()].sort((a, b) => b.quantity - a.quantity);
+}
+
+export function PartsPanel({ model, colors, hidden, layout }: { model: PieceModel | null; colors: Record<string, string>; hidden: ReadonlySet<string>; layout: LayoutSpec }) {
   if (!model) return <p className="quiet">The parts appear here when the model is ready.</p>;
-  const make = model.parts.filter((p) => p.printable);
-  const buy = model.parts.filter((p) => p.purchased);
-  const pieces = (list: PartResult[]) => list.reduce((n, p) => n + p.quantity, 0);
-  const all = models.filter((m): m is PieceModel => m !== null);
-  const list = shoppingList(all);
+  const list = partsList(layout);
+  const volume = model.parts.reduce((sum, p) => sum + p.volume_mm3 * p.quantity, 0) / 1000;
   return (
     <div className="parts">
       {hidden.size > 0 && <button type="button" className="button wide" onClick={() => app.set({ hidden: new Set() })}>Show all parts again</button>}
       {model.warnings.map((w) => <div key={w} className="note warn"><Icon name="warn" size={16} /><p>{w}</p></div>)}
-      <h3>To make <span className="count">{pieces(make)}</span></h3>
-      <ul>{make.map((p) => <Row key={p.body} part={p} colors={colors} hidden={hidden} />)}</ul>
-      <h3>To buy <span className="count">{pieces(buy)}</span></h3>
-      <ul>{buy.map((p) => <Row key={p.body} part={p} colors={colors} hidden={hidden} />)}</ul>
-      {models.length > 1 && (
+      <h3>Parts of this piece <span className="count">{model.parts.reduce((n, p) => n + p.quantity, 0)}</span></h3>
+      <ul>{model.parts.map((p) => <Row key={p.body} part={p} colors={colors} hidden={hidden} />)}</ul>
+      <p className="quiet">{showSize(volume)} cm³ of material when solid.</p>
+      {layout.pieces.length > 1 && (
         <>
-          <h3>To buy for the whole layout</h3>
-          {all.length < models.length && <p className="quiet">Some pieces are still being built and are not counted yet.</p>}
-          <ul className="shopping">{list.map((b) => <li key={b.text}><span className="quantity">{b.quantity}&times;</span> {b.text}</li>)}</ul>
+          <h3>For the whole layout <span className="count">{layout.pieces.length}</span></h3>
+          <ul className="shopping" data-testid="layout-parts">{list.map((b, i) => <li key={i}><span className="quantity">{b.quantity}&times;</span> {b.text}</li>)}</ul>
+          <p className="quiet">Left and right versions count as one where the grooves are on both sides: turn the piece over.</p>
+          <button type="button" className="text-button" onClick={() => void navigator.clipboard.writeText(list.map((b) => `${b.quantity} x ${b.text}`).join("\n")).then(() => app.notify("info", "List copied."), () => app.notify("error", "The browser did not allow copying."))}>Copy the list</button>
         </>
       )}
-      <button type="button" className="text-button" onClick={() => void navigator.clipboard.writeText(list.map((b) => `${b.quantity} x ${b.text}`).join("\n")).then(() => app.notify("info", "Shopping list copied."), () => app.notify("error", "The browser did not allow copying."))}>Copy the shopping list</button>
     </div>
   );
 }
