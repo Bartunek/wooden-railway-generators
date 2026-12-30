@@ -7,6 +7,7 @@ import { Catalogue } from "./Catalogue.tsx";
 import { Customiser } from "./Customiser.tsx";
 import { ExportDialog, NewDialog, PictureDialog } from "./Dialogs.tsx";
 import { FitPanel, Verdict } from "./Fit.tsx";
+import { HOSTED } from "../api/client.ts";
 import { Icon } from "./icons.tsx";
 import { PartsPanel } from "./Parts.tsx";
 import { Stage } from "./Stage.tsx";
@@ -17,7 +18,12 @@ function NoServer({ status, path }: { status: "offline" | "no-solidcraft"; path?
   return (
     <main className="blocked">
       <div className="sheet" role="alert">
-        {status === "offline" ? (
+        {HOSTED ? (
+          <>
+            <h1>The server does not answer</h1>
+            <p>It builds the models. After a quiet time it needs a few seconds to wake up. The app connects by itself.</p>
+          </>
+        ) : status === "offline" ? (
           <>
             <h1>The local server is not running</h1>
             <p>The app needs its server on this computer to build models.</p>
@@ -121,7 +127,7 @@ export function App() {
 
       <main className="board">
         <div className="banners">
-        {status === "offline" && <div className="banner" role="alert"><Icon name="warn" size={16} />The local server stopped. Run <code>npm start</code>. Changes appear when it is back.</div>}
+        {status === "offline" && <div className="banner" role="alert"><Icon name="warn" size={16} />{HOSTED ? "The server does not answer." : <>The local server stopped. Run <code>npm start</code>.</>} Changes appear when it is back.</div>}
         {s.conflict && (
           <div className="banner" role="alert"><Icon name="warn" size={16} /><span>This layout was changed in another tab. Nothing is saved here until you choose.</span>
             <button type="button" className="fix" onClick={() => app.settleConflict("other")}>Use the other tab's layout</button>

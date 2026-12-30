@@ -1,7 +1,9 @@
 import type { ConsistSpec, SpecIssue, TrainSpec } from "../../../shared/spec.ts";
 import { ApiError, type BuildResult, type Detail, type ExportTarget, type Health } from "./types.ts";
 
-const OFFLINE = "The local server does not answer. Is it still running?";
+/** True on the public web site, false when the app runs on the user's own computer. */
+export const HOSTED = !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(globalThis.location?.hostname ?? "localhost");
+const OFFLINE = HOSTED ? "The server does not answer. Try again in a moment." : "The local server does not answer. Is it still running?";
 
 async function call(path: string, init: RequestInit = {}): Promise<Response> {
   let res: Response;
@@ -11,11 +13,13 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
     if (init.signal?.aborted) throw error;
     throw new ApiError("offline", "offline", OFFLINE);
   }
+  // The public server gives slow work a number. Asking for it waits until the work is done, or for some seconds.
+  if (res.status === 202) return call(`/api/jobs/${((await res.json()) as { job: string }).job}`, init.signal ? { signal: init.signal } : {});
   if (res.ok) return res;
   const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string; details?: unknown } } | null;
   // The dev proxy answers 5xx without a JSON error when the server is away.
   if (!body?.error) throw new ApiError("offline", "offline", OFFLINE);
-  const { code = "failed", message = "Something went wrong on the local server.", details } = body.error;
+  const { code = "failed", message = "Something went wrong on the server.", details } = body.error;
   throw new ApiError(res.status === 422 ? "refused" : "server", code, message, Array.isArray(details) ? (details as SpecIssue[]) : []);
 }
 

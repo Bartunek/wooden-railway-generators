@@ -25,5 +25,5 @@ export function toApiError(error: unknown): ApiError {
       default: return new ApiError(500, "build-failed", `SolidCraft failed: ${error.message.slice(0, 1000)}`);
     }
   console.error(error);
-  return new ApiError(500, "internal", "Something went wrong in the server. Its window shows the details.");
+  return new ApiError(500, "internal", "Something went wrong in the server. Its log shows the details.");
 }
