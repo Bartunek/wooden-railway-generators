@@ -20,6 +20,8 @@ interface HttpOptions {
   service: BuildService;
   /** Folder of the built web app, served when it exists. */
   web?: string;
+  /** Set on a public web server: any host name is fine then, but still only requests from the app's own pages. */
+  hosted?: boolean;
 }
 
 export function createApi(options: HttpOptions): Server {
@@ -39,8 +41,8 @@ export function createApi(options: HttpOptions): Server {
 async function handle(options: HttpOptions, request: IncomingMessage, response: ServerResponse): Promise<void> {
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("Cross-Origin-Resource-Policy", "same-origin");
-  refuseForeign(request);
-  const { service } = options;
+  const { service, hosted = false } = options;
+  refuseForeign(request, hosted);
   const path = (request.url ?? "/").split(/[?#]/, 1)[0]!;
   if (!path.startsWith("/")) throw new ApiError(400, "address", "This is not an address on this server.");
   const method = request.method ?? "GET";
@@ -54,7 +56,7 @@ async function handle(options: HttpOptions, request: IncomingMessage, response: 
   if (route === "GET /api/health") {
     try {
       const { version, path: cli } = await service.solidcraft();
-      return send(response, 200, { ok: true, solidcraft: { found: true, version, path: cli } });
+      return send(response, 200, { ok: true, solidcraft: { found: true, version, ...(hosted ? {} : { path: cli }) } });
     } catch (e) {
       return send(response, 200, { ok: false, solidcraft: { found: false, version: null }, message: (e as Error).message });
     }
@@ -89,11 +91,11 @@ async function handle(options: HttpOptions, request: IncomingMessage, response: 
  * Stops other web sites, and pages on other ports of this computer, from using this server through the user's browser, also with
  * a DNS name that points here. The app is served from here, and Vite's proxy presents itself as this server, so nothing else is needed.
  */
-function refuseForeign(request: IncomingMessage): void {
+function refuseForeign(request: IncomingMessage, hosted: boolean): void {
   const { host = "", origin } = request.headers;
-  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i.test(host)) throw new ApiError(403, "forbidden-host", "This server only answers on localhost.");
+  if (!hosted && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i.test(host)) throw new ApiError(403, "forbidden-host", "This server only answers on localhost.");
   const site = request.headers["sec-fetch-site"];
-  const foreign = origin !== undefined ? origin.toLowerCase() !== `http://${host.toLowerCase()}` : site !== undefined && site !== "same-origin" && site !== "none" && request.headers["sec-fetch-mode"] !== "navigate";
+  const foreign = origin !== undefined ? origin.toLowerCase() !== `${hosted ? "https" : "http"}://${host.toLowerCase()}` : site !== undefined && site !== "same-origin" && site !== "none" && request.headers["sec-fetch-mode"] !== "navigate";
   if (foreign) throw new ApiError(403, "forbidden-origin", "Only the app itself may use this server. Requests from other pages are refused.");
 }
 

@@ -1,0 +1,6 @@
+[build]
+  command = "npm run build && node netlify/get-solidcraft.ts"
+  publish = "dist/web"
+
+[build.environment]
+  NODE_VERSION = "26"
