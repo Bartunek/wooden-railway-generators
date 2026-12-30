@@ -307,7 +307,7 @@ export class Viewer {
     const top = this.input!.pieces[0]!.spec.params["trackHeight"] ?? 0;
     const safe = COMPAT.topAboveGrooveFloor.nominal - COMPAT.grooveDepth.nominal;
     const half = COMPAT.tunnelArchRadius.nominal;
-    const at = view === "front" ? frame.project([0, half, top + safe]) : frame.project([box.max.x, 0, top + safe]);
+    const at = view === "front" ? frame.project([0, half, top + safe]) : frame.project([Math.max(0, box.min.x), 0, top + safe]);
     drawNote(ctx, `${safe} for bought trains`, at.x + 8, at.y, "#2f6b46");
     if (view === "front") drawNote(ctx, `${half} each side, one published tunnel`, at.x + 8, at.y + 17, "#2f6b46");
   }

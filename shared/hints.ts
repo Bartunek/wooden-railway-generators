@@ -462,10 +462,12 @@ function collect(spec: PieceSpec, known: Known): Hint[] {
   if (has("spacing")) usual("spacing", { match: (t) => t.label, free: "Not the spacing of bought double track", detail: `Bought double tracks are ${COMPAT.doubleTrackSpacing.nominal} mm apart, middle to middle. Trains up to 40 mm wide can pass each other there.` });
 
   if (spec.archetype === "ramp") {
+    usual("length", { match: (t) => t.label, free: "Length is a free choice", detail: "The bought ramp is 216 mm long. A longer one is gentler, but it does not take its place in a layout." });
     usual("rise", { match: (t) => t.label, free: "Not a usual level", detail: `One level is ${COMPAT.levelRise.nominal} mm in BRIO's system and ${COMPAT.levelRise.min} in some others. Supports under the next tracks must have the same height.` });
     const { slope, largest } = rampShape(p as { length: number; rise: number; easing: number });
     const degrees = (slope * 180) / Math.PI;
     const rooms = VEHICLES.map((v) => ({ ...v, ...slopeRoom(v.points, { wheelbase: v.wheelbase, wheelDiameter: COMPAT.wheelDiameter.nominal }, p["easing"]!, p["grooveDepth"]!) }));
+    const clearsBoth = rooms.every((r) => r.dip >= -EPS && r.crest >= -EPS);
     for (const [kind, place, does] of [["dip", "foot", "begins"], ["crest", "top", "levels out"]] as const) {
       const worst = rooms.reduce((a, b) => (b[kind] < a[kind] ? b : a));
       const room = worst[kind];
@@ -477,8 +479,8 @@ function collect(spec: PieceSpec, known: Known): Hint[] {
       while (touches && enough < 1200 && !clears(enough)) enough++;
       const fits = enough <= largest - 1;
       add({
-        id: `ramp-${kind}`, param: "easing", severity: lifts ? "warn" : touches ? "ok" : "match", value: clean(room), target: 0,
-        ...(touches ? (lifts ? {} : { kind: "derived" as const, badge: "Trains may touch" }) : { kind: "derived" as const, badge: "Clears by calculation" }),
+        id: `ramp-${kind}`, param: "easing", severity: lifts ? "warn" : touches || !clearsBoth ? "ok" : "match", value: clean(room), target: 0,
+        ...(touches ? (lifts ? {} : { kind: "derived" as const, badge: "Trains may touch" }) : !clearsBoth ? {} : { kind: "derived" as const, badge: "Clears by calculation" }),
         title: !touches ? `Trains clear the ${place} of the ramp, by calculation` : lifts ? `Trains hit the track at the ${place} of the ramp` : `Trains may brush the track at the ${place} of the ramp`,
         detail: [
           `By calculation, not tested: where the ramp ${does}, ${rooms.map((r) => `${r.name} ${r[kind] < -EPS ? `presses ${num(-r[kind], 2)} mm into the track` : `keeps ${num(r[kind], 2)} mm clear`}`).join(" and ")}.`,

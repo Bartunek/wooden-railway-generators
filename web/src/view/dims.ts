@@ -108,7 +108,7 @@ export function pieceDims(spec: PieceSpec, view: ViewName | null, azimuth: numbe
       const first = curve.parts[0]!;
       const mid = pointOn(curve, first.length * 0.62);
       const inward = first.kind === "arc" ? Math.sign(first.turn) : 1;
-      const to = step(mid, 0, -inward * (W + 26));
+      const to = step(mid, 0, inward * (W + 26));
       const radius = has("radius") ? p["radius"]! : shiftArcs(spec).radius;
       callouts.push({ id: "radius", param: has("radius") ? "radius" : null, text: `R ${num(radius)} to the middle`, at: [mid.x, mid.y, z], toward: [to.x - mid.x, to.y - mid.y, 0] });
       if (has("angle")) {

@@ -97,7 +97,7 @@ function OwnJoint({ layout }: { layout: LayoutSpec }) {
         <path className="size" d="M95 33v30M92 36l3-3 3 3M92 60l3 3 3-3M72 38v20M69.500 40.500l2.500-2.500 2.500 2.500M69.500 55.500l2.500 2.500 2.500-2.500M66 90h43M66 84v9M109 70v23M241 31v34M238 34l3-3 3 3M238 62l3 3 3-3M218 36v24M215.500 38.500l2.500-2.500 2.500 2.500M215.500 57.500l2.500 2.500 2.500-2.500M210 90h48M210 84v9M258 70v23" />
         <text x="98" y="53">1</text><text x="76" y="53">2</text><text x="83" y="87">3</text><text x="245" y="53">4</text><text x="223" y="53">5</text><text x="230" y="87">6</text>
       </svg>
-      <div className="measure-form joint">
+      <div className="measure-form own-joint">
         {FIELDS.map((f) => (
           <label key={f.key}><span><b>{f.mark}</b> {f.label}</span><span className="number"><input type="text" inputMode="decimal" data-field={f.key} value={text[f.key]} onChange={(e) => setText({ ...text, [f.key]: e.target.value })} /><span>mm</span></span></label>
         ))}
@@ -184,7 +184,7 @@ export function FitPanel({ spec, layout, check, pictured }: { spec: PieceSpec; l
           {m.trackLength > 0 && <div><dt>Track</dt><dd>{showSize(m.trackLength)}</dd></div>}
         </dl>
       )}
-      {m && <p className="quiet">In mm, with pegs.{m.trackLength > 0 && " Track is the length along its middle, without pegs."}</p>}
+      {m && <p className="quiet">In mm{m.trackLength > 0 && ", with pegs. Track is the length along its middle, without pegs"}.</p>}
       {whole && <section><h3>In this layout</h3><HintGroups hints={whole.hints} /></section>}
       {whole && check.hints.length > 0 && <h3>{spec.name || "This piece"}</h3>}
       <HintGroups hints={check.hints} spec={spec} />

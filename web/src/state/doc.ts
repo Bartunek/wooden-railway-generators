@@ -220,8 +220,9 @@ export function nextPlace(doc: Doc, spec: PieceSpec, wanted: { id: string; end: 
   if (spec.archetype === "plug") return null;
   const { open } = placed;
   if (chosen && open.some((e) => e.piece === chosen.piece && e.end === chosen.end)) return chosen;
-  // First the ends of the selected piece, then the latest ones.
-  const list = [...open.filter((e) => e.piece === doc.selected), ...open.filter((e) => e.piece !== doc.selected).toReversed()];
+  // First the ends of the selected piece, pegs before sockets so that the track grows forwards, then the latest ones.
+  const mine = open.filter((e) => e.piece === doc.selected);
+  const list = [...mine.filter((e) => e.join === "peg"), ...mine.filter((e) => e.join !== "peg"), ...open.filter((e) => e.piece !== doc.selected).toReversed()];
   const suits = list.filter((e) => e.join !== "plain");
   const found = suits[0] ?? list[0];
   return found ? { piece: found.piece, end: found.end } : null;

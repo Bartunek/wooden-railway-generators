@@ -68,7 +68,8 @@ export function vehicleObject(v: Vehicle, paint: (color: string) => THREE.Materi
   const group = new THREE.Group();
   const loco = v.kind === "loco";
   const add = (g: THREE.BufferGeometry, m: THREE.Material[] | THREE.Material) => {
-    const mesh = new THREE.Mesh(g, m);
+    // Both kinds of material look the same here, and a cylinder has more groups than that.
+    const mesh = new THREE.Mesh(g, Array.isArray(m) ? m[0] : m);
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
   };
