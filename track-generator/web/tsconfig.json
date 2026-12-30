@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "jsx": "react-jsx", "lib": ["ES2024", "DOM", "DOM.Iterable", "WebWorker"], "types": ["node", "vite/client"], "allowArbitraryExtensions": true },
+  "include": ["src", "tests", "../shared", "../model/types.ts", "../tests/e2e", "*.ts"]
+}
